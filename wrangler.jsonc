@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "formulario-navidad-2026",
+  "name": "formulario-navide-o-2026",
   "compatibility_date": "2026-10-08",
   "main": "src/index.ts",
   "assets": {
