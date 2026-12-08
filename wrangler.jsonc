@@ -12,6 +12,7 @@
     {
       "binding": "DB",
       "database_name": "formulario-navidad-2026",
+      "database_id": "082707e1-8619-465b-a4ad-e3e9fe8def48",
       "migrations_dir": "migrations"
     }
   ],
