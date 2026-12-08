@@ -5,7 +5,7 @@ sirve el sitio estático de `public/` y la API en `/api/*`, con los datos en D1.
 
 ## Privacidad
 
-- Las respuestas individuales (nombre, contacto, votos y elecciones de cada invitado) **solo las ve y exporta la cuenta organizadora** en la pestaña *Admin.* o con `/api/admin/*`, protegidas por el secreto `ADMIN_SECRET`.
+- Las respuestas individuales (nombre, contacto, votos y elecciones de cada invitado) **solo las ve y exporta la cuenta organizadora** en la pestaña *Admin.* o con `/api/admin/*`, protegidas por el secreto `ADMIN_SECRET`. La cuenta organizadora también puede copiar el enlace personal de cada invitado (botón *Copiar enlace* en *Admin.*) para reenviárselo; ese token solo sale por `GET /api/admin/guests`.
 - Sin `ADMIN_SECRET` configurado, todo `/api/admin/*` responde 401.
 - Públicamente solo se muestran totales (confirmados, cupos y conteo de votos). No hay lista de nombres.
 - Cada invitado ve únicamente su propia ficha, con su enlace personal (`/#/ficha/<alias>?k=<token>`); el token es aleatorio.

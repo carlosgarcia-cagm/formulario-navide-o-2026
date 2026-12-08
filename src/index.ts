@@ -166,7 +166,8 @@ async function adminRoutes(req: Request, env: Env, url: URL) {
     const { results } = await env.DB.prepare('SELECT * FROM guests ORDER BY created_at').all<GuestRow>();
     return json({
       capacity: EVENT.capacity,
-      guests: results.map((g) => ({ ...publicGuest(g), createdAt: g.created_at })),
+      // El token solo sale por este endpoint admin, para que la organizadora copie el enlace personal.
+      guests: results.map((g) => ({ ...publicGuest(g), token: g.edit_token, createdAt: g.created_at })),
     });
   }
   if (url.pathname === '/api/admin/export.csv' && req.method === 'GET') {
