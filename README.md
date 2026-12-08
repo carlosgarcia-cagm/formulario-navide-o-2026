@@ -20,7 +20,6 @@ sirve el sitio estático de `public/` y la API en `/api/*`, con los datos en D1.
 ## Opciones del menú
 
 Todo está en `src/config.ts` (proteínas, postres, arroces, ensaladas, canales, capacidad y fecha de cierre).
-**Los postres son de ejemplo**: reemplázalos.
 
 ## Desarrollo local
 

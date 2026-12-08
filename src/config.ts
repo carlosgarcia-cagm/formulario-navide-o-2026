@@ -19,12 +19,10 @@ export const PROTEINS: Option[] = [
   { id: 'rollo-cerdo', label: 'Rollo de cerdo', detail: 'Queso crema, nueces, tocino y arándanos' },
 ];
 
-// TODO: reemplazar por los postres reales.
 export const DESSERTS: Option[] = [
-  { id: 'tres-leches', label: 'Tres leches' },
-  { id: 'cheesecake', label: 'Cheesecake de frutos rojos' },
-  { id: 'brownie', label: 'Brownie con helado' },
   { id: 'tiramisu', label: 'Tiramisú' },
+  { id: 'cheesecake-limon', label: 'Cheesecake de limón' },
+  { id: 'cheesecake-maracuya', label: 'Cheesecake de maracuyá' },
 ];
 
 export const RICES: Option[] = [
