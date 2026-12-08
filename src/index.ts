@@ -80,7 +80,8 @@ async function getConfig(env: Env) {
     salads: SALADS,
     channels: CHANNELS,
     confirmed,
-    available: Math.max(0, EVENT.capacity - confirmed),
+    minimum: EVENT.minimum,
+    reached: confirmed >= EVENT.minimum,
     closed: isClosed(),
   };
 }
@@ -98,7 +99,8 @@ async function getResults(env: Env) {
   const winner = (t: typeof proteins) => (t[0] && t[0].votes > 0 ? t[0] : null);
   return {
     confirmed: results.length,
-    capacity: EVENT.capacity,
+    minimum: EVENT.minimum,
+    reached: results.length >= EVENT.minimum,
     closed: isClosed(),
     proteins,
     desserts,
@@ -114,16 +116,13 @@ async function createGuest(req: Request, env: Env) {
   if (!parsed.ok) return json({ error: 'validation', errors: parsed.errors }, 400);
   const g = parsed.value;
   const token = newToken();
-  // Un solo INSERT condicional evita pasar del cupo si dos personas confirman a la vez.
   try {
-    const res = await env.DB.prepare(
+    await env.DB.prepare(
       `INSERT INTO guests (alias, full_name, channel, email, phone, protein_vote, dessert_vote, rice, salad, edit_token)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10
-       WHERE (SELECT COUNT(*) FROM guests) < ?11`,
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
     )
-      .bind(g.alias, g.fullName, g.channel, g.email, g.phone, g.proteinVote, g.dessertVote, g.rice, g.salad, token, EVENT.capacity)
+      .bind(g.alias, g.fullName, g.channel, g.email, g.phone, g.proteinVote, g.dessertVote, g.rice, g.salad, token)
       .run();
-    if (res.meta.changes === 0) return json({ error: 'full', message: 'Ya no quedan cupos disponibles.' }, 409);
   } catch (e) {
     if (String(e).includes('UNIQUE')) {
       return json({ error: 'validation', errors: { alias: 'Ese alias ya está en uso. Prueba con otro.' } }, 409);
@@ -165,7 +164,7 @@ async function adminRoutes(req: Request, env: Env, url: URL) {
   if (url.pathname === '/api/admin/guests' && req.method === 'GET') {
     const { results } = await env.DB.prepare('SELECT * FROM guests ORDER BY created_at').all<GuestRow>();
     return json({
-      capacity: EVENT.capacity,
+      minimum: EVENT.minimum,
       // El token solo sale por este endpoint admin, para que la organizadora copie el enlace personal.
       guests: results.map((g) => ({ ...publicGuest(g), token: g.edit_token, createdAt: g.created_at })),
     });

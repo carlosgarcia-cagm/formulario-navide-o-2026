@@ -7,19 +7,19 @@ sirve el sitio estático de `public/` y la API en `/api/*`, con los datos en D1.
 
 - Las respuestas individuales (nombre, contacto, votos y elecciones de cada invitado) **solo las ve y exporta la cuenta organizadora** en la pestaña *Admin.* o con `/api/admin/*`, protegidas por el secreto `ADMIN_SECRET`. La cuenta organizadora también puede copiar el enlace personal de cada invitado (botón *Copiar enlace* en *Admin.*) para reenviárselo; ese token solo sale por `GET /api/admin/guests`.
 - Sin `ADMIN_SECRET` configurado, todo `/api/admin/*` responde 401.
-- Públicamente solo se muestran totales (confirmados, cupos y conteo de votos). No hay lista de nombres.
+- Públicamente solo se muestran totales (confirmados, mínimo y conteo de votos). No hay lista de nombres.
 - Cada invitado ve únicamente su propia ficha, con su enlace personal (`/#/ficha/<alias>?k=<token>`); el token es aleatorio.
 
 ## Reglas
 
-- Capacidad: 11. Cierre: 10-dic-2026 18:00 (UTC−5). Validados en el servidor.
+- Mínimo: 8 personas confirmadas (sin tope máximo). Cierre: 10-dic-2026 18:00 (UTC−5). Validados en el servidor.
 - Proteína y postre: votación grupal. Arroz y ensalada: elección individual.
 - Alias automático `nombre-apellido`; celular ecuatoriano de 10 dígitos (`09XXXXXXXX`).
 - El enlace personal se muestra en pantalla al confirmar y en *Mi ficha*. Los botones «Enviar por correo» o «Enviar por WhatsApp» abren tu propio correo o WhatsApp con el mensaje listo; el envío lo haces tú desde tu dispositivo, sin servicios externos ni credenciales.
 
 ## Opciones del menú
 
-Todo está en `src/config.ts` (proteínas, postres, arroces, ensaladas, canales, capacidad y fecha de cierre).
+Todo está en `src/config.ts` (proteínas, postres, arroces, ensaladas, canales, mínimo de confirmados y fecha de cierre).
 
 ## Desarrollo local
 
