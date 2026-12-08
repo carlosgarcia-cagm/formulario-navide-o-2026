@@ -92,7 +92,7 @@ function formHtml(g = {}, submit = g.alias ? 'Guardar cambios' : 'Confirmar asis
       <div class="error" data-err="dessertVote"></div>
     </fieldset>
     <fieldset>
-      <legend>Votación individual</legend>
+      <legend>Selección individual</legend>
       <p class="hint">Elige tus propias guarniciones.</p>
       <label for="rice">Tu arroz</label>
       <select id="rice" name="rice" required>${optionsHtml(c.rices, g.rice)}</select>
