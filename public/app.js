@@ -1,4 +1,5 @@
 import { isValidPhone, maskPhone, PHONE_ERROR, toLocalPhone, toWhatsappNumber } from './phone.js';
+import { aliasError, emailError, nameError, slugify } from './input-rules.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -13,7 +14,6 @@ const floatConfirm = $('#float-confirm');
 let config;
 let currentView = 'home';
 
-const slugify = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9\s-]/g, '').trim().replace(/\s+/g, '-').replace(/-+/g, '-');
 const aliasFromName = (name) => {
   const p = name.trim().split(/\s+/).filter(Boolean);
   return p.length ? slugify(p.length > 1 ? `${p[0]} ${p[p.length - 1]}` : p[0]) : '';
@@ -77,7 +77,7 @@ function formHtml(g = {}) {
       <div class="error" data-err="alias"></div>
       <label for="channel">Enviar mi enlace por</label>
       <select id="channel" name="channel" required>${c.channels.map((o) => `<option value="${o.id}"${o.id === channel ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select>
-      <div id="email-wrap"><label for="email">Tu correo</label><input id="email" name="email" type="email" autocomplete="email" value="${esc(g.email)}"><div class="error" data-err="email"></div></div>
+      <div id="email-wrap"><label for="email">Tu correo</label><input id="email" name="email" type="email" maxlength="120" autocomplete="email" value="${esc(g.email)}"><div class="error" data-err="email"></div></div>
       <div id="phone-wrap"><label for="phone">Tu celular</label><input id="phone" name="phone" type="tel" inputmode="numeric" maxlength="12" placeholder="09XXXXXXXX" autocomplete="tel" value="${esc(maskPhone(g.phone))}"><div class="error" data-err="phone"></div></div>
     </fieldset>
     <fieldset>
@@ -105,9 +105,6 @@ function formHtml(g = {}) {
   </form>`;
 }
 
-const NAME_ERROR = 'Ingresa tu nombre y apellido.';
-const ALIAS_ERROR = 'El alias debe tener entre 3 y 40 caracteres (letras, números y guiones).';
-const EMAIL_ERROR = 'Ingresa un correo válido.';
 const CHANNEL_ERROR = 'Elige cómo recibir tu enlace.';
 const REQUIRED_ERRORS = {
   proteinVote: 'Vota por una proteína.',
@@ -119,17 +116,17 @@ const REQUIRED_ERRORS = {
 // Mismas reglas y textos que parseGuest en src/validation.ts (el servidor sigue siendo la fuente de verdad).
 function validateGuest(form, editing) {
   const errors = {};
-  const fullName = form.fullName.value.trim().replace(/\s+/g, ' ');
-  if (fullName.length < 3 || fullName.length > 80 || fullName.split(' ').length < 2) errors.fullName = NAME_ERROR;
+  const fullName = nameError(form.fullName.value);
+  if (fullName) errors.fullName = fullName;
   if (!editing) {
-    const alias = slugify(form.alias.value.trim());
-    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(alias) || alias.length < 3 || alias.length > 40) errors.alias = ALIAS_ERROR;
+    const alias = aliasError(form.alias.value);
+    if (alias) errors.alias = alias;
   }
   const channel = form.channel.value;
   if (!config.channels.some((c) => c.id === channel)) errors.channel = CHANNEL_ERROR;
   if (channel === 'email') {
-    const email = form.email.value.trim().toLowerCase();
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) errors.email = EMAIL_ERROR;
+    const email = emailError(form.email.value);
+    if (email) errors.email = email;
   } else if (channel === 'whatsapp' && !isValidPhone(form.phone.value)) {
     errors.phone = PHONE_ERROR;
   }
@@ -200,17 +197,38 @@ function wireForm(root, { editing, token, onSaved }) {
     if (phone.value.trim()) setFieldError(form, 'phone', isValidPhone(phone.value) ? '' : PHONE_ERROR);
   });
 
+  // Reglas de entrada (mismas que el servidor): al salir del campo se valida; si ya hay error, se revalida al escribir.
+  const RULES = { fullName: nameError, alias: aliasError, email: emailError };
+  const checkField = (name) => {
+    const el = form.elements[name];
+    if (!el || el.closest('[hidden]') || (name === 'alias' && editing)) return;
+    setFieldError(form, name, RULES[name](el.value) || '');
+  };
+  const refreshIfShown = (name) => {
+    if (form.elements[name]?.getAttribute('aria-invalid') === 'true') checkField(name);
+  };
+  for (const name of Object.keys(RULES)) {
+    form[name].addEventListener('input', () => refreshIfShown(name));
+    form[name].addEventListener('blur', () => {
+      if (name === 'email') form.email.value = form.email.value.trim();
+      checkField(name);
+    });
+  }
+
   let aliasTouched = false;
   form.alias.addEventListener('input', () => { aliasTouched = true; });
   form.fullName.addEventListener('input', () => {
-    if (!editing && !aliasTouched) form.alias.value = aliasFromName(form.fullName.value);
+    if (!editing && !aliasTouched) {
+      form.alias.value = aliasFromName(form.fullName.value);
+      refreshIfShown('alias');
+    }
   });
-  // Al corregir un campo, su error desaparece (el celular tiene su propia validación en vivo).
+  // Al corregir otro campo, su error desaparece (el celular tiene su propia validación en vivo).
   form.addEventListener('input', (ev) => {
-    if (ev.target.name && ev.target.name !== 'phone') setFieldError(form, ev.target.name, '');
+    if (ev.target.name && ev.target.name !== 'phone' && !(ev.target.name in RULES)) setFieldError(form, ev.target.name, '');
   });
   form.addEventListener('change', (ev) => {
-    if (ev.target.name && ev.target.name !== 'phone') setFieldError(form, ev.target.name, '');
+    if (ev.target.name && ev.target.name !== 'phone' && !(ev.target.name in RULES)) setFieldError(form, ev.target.name, '');
   });
 
   form.addEventListener('submit', async (ev) => {
@@ -233,24 +251,75 @@ function wireForm(root, { editing, token, onSaved }) {
   });
 }
 
-function openConfirm() {
+/* ---------- Personas registradas en esta pestaña (sessionStorage) ---------- */
+const SESSION_KEY = 'registrados';
+function registradosLoad() {
+  try {
+    const list = JSON.parse(sessionStorage.getItem(SESSION_KEY) || '[]');
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+// Un registro por alias: si se repite, reemplaza al anterior en vez de duplicarse.
+function registrar(entry) {
+  const list = registradosLoad().filter((r) => r.alias !== entry.alias);
+  list.push(entry);
+  sessionStorage.setItem(SESSION_KEY, JSON.stringify(list));
+  return list;
+}
+
+function registradosHtml(list) {
+  const closed = closedNow();
+  return list.map((r, i) => `
+    <li class="registrado">
+      <div><b>${esc(r.fullName)}</b> <small>${esc(r.alias)}</small></div>
+      <div class="link-box">${esc(r.link)}</div>
+      <div class="send-links">${sendLinksHtml(r, r.link, closed)}</div>
+      <div class="actions"><button class="btn secondary" data-copy="${i}">Copiar enlace</button></div>
+    </li>`).join('');
+}
+
+function showSuccess(list) {
+  const body = $('#confirm-body');
+  body.innerHTML = `<h3>¡Listo, estás confirmado!</h3>
+    <p>Cada persona tiene su propio enlace personal. Con él puede ver y cambiar su ficha hasta el cierre.</p>
+    <h3>Personas que registraste</h3>
+    <ul class="registrados">${registradosHtml(list)}</ul>
+    <p class="hint">Cada enlace es personal. Envíalo a su persona y no lo compartas con otros.</p>
+    <div class="actions"><button class="btn" id="add-person">Agregar otra persona</button><a class="btn secondary" href="#/resultados" id="go-results">Ver resultados</a></div>`;
+  body.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = () =>
+    navigator.clipboard?.writeText(list[+b.dataset.copy].link).then(() => (b.textContent = 'Copiado'))));
+  $('#add-person').onclick = showForm;
+  $('#go-results').onclick = () => dialog.close();
+}
+
+function showForm() {
   const body = $('#confirm-body');
   body.innerHTML = formHtml();
   wireForm(body, {
     editing: false,
     onSaved: ({ alias, token }, sent) => {
-      const link = fichaUrl(alias, token);
-      body.innerHTML = `<h3>¡Listo, estás confirmado!</h3>
-        <p>Guarda tu enlace personal. Con él puedes ver y cambiar tu ficha hasta el cierre.</p>
-        <div class="link-box" id="my-link">${esc(link)}</div>
-        <div class="send-links">${sendLinksHtml(sent, link, closedNow())}</div>
-        <div class="actions"><button class="btn" id="copy-link">Copiar enlace</button><a class="btn secondary" href="#/resultados" id="go-results">Ver resultados</a></div>`;
-      $('#copy-link').onclick = () => navigator.clipboard?.writeText(link).then(() => ($('#copy-link').textContent = 'Copiado'));
-      $('#go-results').onclick = () => dialog.close();
+      const list = registrar({
+        alias,
+        fullName: sent.fullName,
+        channel: sent.channel,
+        email: sent.email,
+        phone: sent.phone,
+        link: fichaUrl(alias, token),
+      });
       localStorage.setItem('ficha', `${alias}?k=${token}`);
+      showSuccess(list);
       render();
     },
   });
+}
+
+// Si ya hay personas registradas en esta pestaña, el diálogo abre con esa lista (sobrevive a recargas).
+function openConfirm() {
+  const list = registradosLoad();
+  if (list.length) showSuccess(list);
+  else showForm();
   dialog.showModal();
   syncFloatConfirm();
 }
@@ -457,10 +526,27 @@ async function renderAdmin() {
   const name = (list, id) => list.find((o) => o.id === id)?.label ?? id;
   view.innerHTML = `<h2>Administración</h2><p>${guests.length} de ${capacity} confirmados</p>
     <div class="actions"><button class="btn secondary" id="csv">Descargar CSV</button><button class="btn secondary" id="logout">Salir</button></div>
-    <div class="table-wrap"><table><thead><tr><th>Nombre</th><th>Contacto</th><th>Proteína</th><th>Postre</th><th>Arroz</th><th>Ensalada</th><th></th></tr></thead><tbody>
-    ${guests.map((g) => `<tr><td>${esc(g.fullName)}<br><small>${esc(g.alias)}</small></td><td>${esc(g.email || g.phone)}</td><td>${esc(name(config.proteins, g.proteinVote))}</td><td>${esc(name(config.desserts, g.dessertVote))}</td><td>${esc(name(config.rices, g.rice))}</td><td>${esc(name(config.salads, g.salad))}</td><td><button class="btn secondary" data-del="${esc(g.alias)}">Borrar</button></td></tr>`).join('')}
-    </tbody></table></div>`;
+    <div class="table-wrap"><table><thead><tr><th>Nombre</th><th>Contacto</th><th>Proteína</th><th>Postre</th><th>Arroz</th><th>Ensalada</th><th>Enlace</th><th></th></tr></thead><tbody>
+    ${guests.map((g, i) => `<tr><td>${esc(g.fullName)}<br><small>${esc(g.alias)}</small></td><td>${esc(g.email || g.phone)}</td><td>${esc(name(config.proteins, g.proteinVote))}</td><td>${esc(name(config.desserts, g.dessertVote))}</td><td>${esc(name(config.rices, g.rice))}</td><td>${esc(name(config.salads, g.salad))}</td><td><button class="btn secondary" data-copy="${i}">Copiar enlace</button></td><td><button class="btn secondary" data-del="${esc(g.alias)}">Borrar</button></td></tr>`).join('')}
+    </tbody></table></div>
+    <div id="admin-link"></div>`;
   $('#logout').onclick = () => { sessionStorage.removeItem('adminKey'); renderAdmin(); };
+  // Enlace personal del invitado (token solo disponible para la administración). Si el portapapeles no está, se muestra seleccionable.
+  view.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = async () => {
+    const g = guests[+b.dataset.copy];
+    const link = fichaUrl(g.alias, g.token);
+    try {
+      await navigator.clipboard.writeText(link);
+      b.textContent = 'Copiado';
+      setTimeout(() => (b.textContent = 'Copiar enlace'), 1500);
+    } catch {
+      $('#admin-link').innerHTML = `<div class="card"><p>Copia el enlace de <b>${esc(g.fullName)}</b>:</p><div class="link-box" id="admin-link-box">${esc(link)}</div></div>`;
+      const range = document.createRange();
+      range.selectNodeContents($('#admin-link-box'));
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+    }
+  }));
   $('#csv').onclick = async () => {
     const r = await fetch('/api/admin/export.csv', { headers: { authorization: `Bearer ${key}` } });
     const a = document.createElement('a');

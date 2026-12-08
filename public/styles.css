@@ -155,6 +155,10 @@ small { font-size: .85rem; color: var(--text-2); }
 .actions { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1.5rem 0; }
 .send-links { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1rem 0 0; }
 .send-links:empty { display: none; }
+.registrados { list-style: none; padding: 0; margin: .5rem 0 0; }
+.registrado { border-top: 1px solid var(--line); padding: .9rem 0; }
+.registrado .link-box { margin-top: .5rem; }
+.registrado .actions { margin: .6rem 0 0; }
 
 /* ---------- Tarjetas, barras, tablas ---------- */
 .card {
@@ -264,7 +268,17 @@ dialog::backdrop { background: rgba(14, 34, 28, .55); }
   border-bottom: 1px solid var(--line);
 }
 .dialog-head h2 { margin: 0; font-size: 1.4rem; }
-#confirm-body { padding: 1.1rem 1.4rem 1.6rem; }
+#confirm-body { padding: .75rem 1.125rem 1rem; }
+/* Formulario dentro del diálogo: más compacto, sin perder legibilidad. Alcance acotado a #confirm-body (también lo usa "Mi ficha"). */
+#confirm-body form { margin: 0; }
+#confirm-body fieldset { margin: 0; padding: .75rem .875rem 1rem; }
+#confirm-body fieldset + fieldset { margin-top: .75rem; }
+#confirm-body legend + * { margin-top: .5rem; }
+#confirm-body label { margin: .75rem 0 .35rem; }
+#confirm-body legend + label, #confirm-body legend + p.hint + label { margin-top: .5rem; }
+#confirm-body .form-error { margin: .5rem 0 0; }
+#confirm-body .actions { justify-content: flex-end; margin: .75rem 0 0; }
+#confirm-body .actions .btn { flex: 0 0 auto; width: auto; min-height: 40px; padding: 0 18px; }
 .icon-btn {
   display: grid;
   place-items: center;
