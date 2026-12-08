@@ -58,32 +58,34 @@ test('un alias repetido sigue respondiendo 409 con mensaje de alias', async () =
   assert.equal((await dup.json()).errors.alias, 'Ese alias ya está en uso. Prueba con otro.');
 });
 
-test('/api/config devuelve minimum 8 y reached según confirmados, sin capacity ni available', async () => {
-  for (const [seed, reached] of [[0, false], [7, false], [8, true], [12, true]]) {
+test('/api/config devuelve confirmed correcto, sin minimum, reached, capacity ni available', async () => {
+  for (const seed of [0, 1, 7, 8, 12]) {
     const { env } = makeEnv(seed);
     const body = await (await call(env, '/api/config')).json();
-    assert.equal(body.minimum, 8, `minimum con ${seed} confirmados`);
-    assert.equal(body.confirmed, seed);
-    assert.equal(body.reached, reached, `reached con ${seed} confirmados`);
+    assert.equal(body.confirmed, seed, `confirmed con ${seed} confirmados`);
     assert.equal(body.closed, false);
+    assert.equal('minimum' in body, false);
+    assert.equal('reached' in body, false);
+    assert.equal('minimum' in body.event, false);
     assert.equal('capacity' in body, false);
     assert.equal('available' in body, false);
     assert.equal('capacity' in body.event, false);
   }
 });
 
-test('/api/results devuelve minimum y reached, sin capacity', async () => {
+test('/api/results devuelve confirmed sin minimum, reached ni capacity', async () => {
   const { env } = makeEnv(8);
   const body = await (await call(env, '/api/results')).json();
-  assert.equal(body.minimum, 8);
-  assert.equal(body.reached, true);
   assert.equal(body.confirmed, 8);
+  assert.equal('minimum' in body, false);
+  assert.equal('reached' in body, false);
   assert.equal('capacity' in body, false);
 });
 
-test('GET /api/admin/guests devuelve minimum y no capacity', async () => {
+test('GET /api/admin/guests devuelve guests y el token, sin minimum ni capacity', async () => {
   const { env } = makeEnv(2);
   const body = await (await call(env, '/api/admin/guests', { headers: { authorization: 'Bearer secreto' } })).json();
-  assert.equal(body.minimum, 8);
+  assert.equal(body.guests.length, 2);
+  assert.equal('minimum' in body, false);
   assert.equal('capacity' in body, false);
 });

@@ -7,7 +7,6 @@ export interface Option {
 export const EVENT = {
   name: 'Cena Navideña entre Amigos',
   city: 'Guayaquil',
-  minimum: 8,
   closesAt: '2026-12-10T18:00:00-05:00',
   timezone: 'America/Guayaquil',
 };

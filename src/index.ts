@@ -80,8 +80,6 @@ async function getConfig(env: Env) {
     salads: SALADS,
     channels: CHANNELS,
     confirmed,
-    minimum: EVENT.minimum,
-    reached: confirmed >= EVENT.minimum,
     closed: isClosed(),
   };
 }
@@ -99,8 +97,6 @@ async function getResults(env: Env) {
   const winner = (t: typeof proteins) => (t[0] && t[0].votes > 0 ? t[0] : null);
   return {
     confirmed: results.length,
-    minimum: EVENT.minimum,
-    reached: results.length >= EVENT.minimum,
     closed: isClosed(),
     proteins,
     desserts,
@@ -164,7 +160,6 @@ async function adminRoutes(req: Request, env: Env, url: URL) {
   if (url.pathname === '/api/admin/guests' && req.method === 'GET') {
     const { results } = await env.DB.prepare('SELECT * FROM guests ORDER BY created_at').all<GuestRow>();
     return json({
-      minimum: EVENT.minimum,
       // El token solo sale por este endpoint admin, para que la organizadora copie el enlace personal.
       guests: results.map((g) => ({ ...publicGuest(g), token: g.edit_token, createdAt: g.created_at })),
     });
