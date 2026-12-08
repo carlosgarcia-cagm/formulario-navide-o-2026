@@ -213,6 +213,151 @@ th { font-size: .72rem; letter-spacing: 1.2px; text-transform: uppercase; color:
 tbody tr:last-child td { border-bottom: 0; }
 td small { display: block; }
 
+/* ---------- Administración: tabla ancha ---------- */
+/* Solo la vista de administración (identificada por .admin-table-wrap, hijo directo de main#view). */
+main:has(> .admin-list) { max-width: 1180px; }
+.admin-table-wrap table { min-width: 880px; }
+.admin-table-wrap th { white-space: nowrap; }
+.admin-table-wrap td { padding: .7rem .6rem; }
+.admin-table-wrap th:first-child { min-width: 215px; padding-left: 1rem; }
+.admin-table-wrap td:first-child { padding-left: 1rem; white-space: nowrap; }
+.admin-table-wrap th:last-child, .admin-table-wrap td:last-child { padding-right: 1rem; }
+.admin-table-wrap .admin-actions { width: 1%; white-space: nowrap; padding-left: 1.5rem; }
+
+/* Cabecera de administración: título a la izquierda, Salir a la derecha (misma fila). */
+.admin-head { display: flex; justify-content: space-between; align-items: center; gap: .75rem; flex-wrap: nowrap; }
+.admin-head h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.admin-head .admin-logout { flex: 0 0 auto; width: auto; min-height: 36px; padding: 0 14px; font-size: .9rem; white-space: nowrap; }
+
+/* Barra de acciones (alineada a la derecha): Descargar ▾ · grupo Tabla | Tarjetas */
+.admin-actions-bar { align-items: center; justify-content: flex-end; }
+.admin-download .admin-menu-trigger .admin-chevron { margin-left: .1rem; transition: transform .2s ease; }
+.admin-download .admin-menu-trigger[aria-expanded="true"] { background: rgba(22, 55, 46, .06); border-color: var(--pine); }
+.admin-download .admin-menu-trigger[aria-expanded="true"] .admin-chevron { transform: rotate(180deg); }
+.admin-view-toggle {
+  display: inline-flex;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--white);
+  overflow: hidden;
+}
+.admin-view-toggle button {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 40px;
+  padding: .5rem .95rem;
+  border: 0;
+  background: transparent;
+  color: var(--pine);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.admin-view-toggle button + button { border-left: 1px solid var(--line-strong); }
+.admin-view-toggle button:hover { background: rgba(22, 55, 46, .06); }
+.admin-view-toggle button[aria-pressed="true"] { background: var(--pine); color: var(--cream); }
+.admin-view-toggle button:focus-visible,
+.admin-menu-trigger:focus-visible,
+.admin-menu-list button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+
+/* Botón de tres puntos (kebab) y menú de opciones por invitado */
+.admin-menu { display: inline-block; }
+.admin-kebab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--pine);
+  cursor: pointer;
+  flex: none;
+}
+.admin-kebab svg { display: block; }
+.admin-kebab:hover,
+.admin-kebab[aria-expanded="true"] { background: rgba(22, 55, 46, .06); border-color: var(--pine); }
+.admin-menu-list {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  padding: .3rem;
+  background: var(--white);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px rgba(29, 46, 39, .14);
+}
+.admin-menu-list button {
+  min-height: 40px;
+  padding: .5rem .75rem;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.admin-menu-list button:hover { background: var(--cream2); }
+.admin-menu-list .admin-danger { color: var(--accent); font-weight: 600; }
+.admin-menu-list .admin-danger:hover { background: rgba(138, 43, 43, .08); }
+
+/* Engranaje de opciones de la lista y su menú. Dos lugares: encabezado de la tabla (.admin-gear-head) y barra de tarjetas (.admin-gear). */
+.admin-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.admin-table-wrap th.admin-actions { text-align: center; }
+.admin-gear-head {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--pine);
+  cursor: pointer;
+  vertical-align: middle;
+}
+.admin-gear-head svg { display: block; }
+.admin-gear-head:hover,
+.admin-gear-head[aria-expanded="true"] { background: rgba(22, 55, 46, .06); border-color: var(--pine); }
+.admin-options-slot:empty { display: none; }
+.admin-gear { width: 40px; min-width: 40px; min-height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.admin-gear svg { display: block; }
+.admin-gear[aria-expanded="true"] { background: rgba(22, 55, 46, .06); border-color: var(--pine); }
+.admin-options-list { min-width: 230px; }
+.admin-menu-section { margin: 0; padding: .4rem .75rem .5rem; border: 0; background: none; }
+.admin-menu-section legend { padding: 0; margin: 0 0 .25rem; font-family: inherit; font-size: .72rem; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: var(--text-2); }
+.admin-check { display: flex; align-items: center; gap: .55rem; min-height: 36px; margin: 0; font-size: .95rem; font-weight: 400; color: var(--ink); cursor: pointer; }
+.admin-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--pine); cursor: pointer; }
+.admin-check input:disabled { cursor: default; }
+.admin-check:has(input:disabled) { color: var(--text-2); cursor: default; }
+.admin-check input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.admin-options-list > button { margin-top: .2rem; border-top: 1px solid var(--line); border-radius: 0 0 5px 5px; }
+
+/* Vista de tarjetas (compacta). Todo acotado a .admin-cards / .admin-guest. */
+.admin-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: .75rem; margin-top: .75rem; }
+.admin-cards .admin-guest { margin: 0; padding: 14px 16px; }
+.admin-guest-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .5rem; }
+.admin-guest h3 { margin: 0; font-size: 1.1rem; line-height: 1.25; }
+.admin-guest-head small { display: block; font-size: .8125rem; }
+.admin-guest dl { display: grid; grid-template-columns: auto 1fr; gap: .25rem .6rem; margin: .6rem 0 0; font-size: .875rem; line-height: 1.35; }
+.admin-guest dt { color: var(--text-2); }
+.admin-guest dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .admin-cards { grid-template-columns: 1fr; }
+  .admin-cards .admin-guest { width: 100%; }
+  .admin-view-toggle button { padding: .5rem .7rem; }
+  .admin-view-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .admin-view-toggle button { position: relative; }
+}
+
 /* ---------- Formularios ---------- */
 fieldset {
   border: 1px solid var(--line);

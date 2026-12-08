@@ -1,5 +1,6 @@
 import { isValidPhone, maskPhone, PHONE_ERROR, toLocalPhone, toWhatsappNumber } from './phone.js';
 import { aliasError, emailError, nameError, slugify } from './input-rules.js';
+import { buildGuestsCsv } from './admin-export.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -534,6 +535,68 @@ async function renderFicha(rest) {
   $('#last')?.addEventListener('click', () => (location.hash = `#/ficha/${saved}`));
 }
 
+// Administración: menús desplegables (opciones por invitado y Descargar). Un solo juego de listeners a nivel módulo.
+// Cada disparador lleva .admin-menu-trigger; el contenedor .admin-menu agrupa disparador y lista.
+const ADMIN_KEBAB_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>';
+const ADMIN_GEAR_SVG = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
+
+// Columnas de la tabla de administración. "nombre" es fija (no se puede ocultar). Las ocultas se guardan en localStorage 'adminCols'.
+const ADMIN_COLS = [
+  { key: 'nombre', label: 'Nombre y Apellido', fixed: true },
+  { key: 'contacto', label: 'Contacto' },
+  { key: 'proteina', label: 'Proteína' },
+  { key: 'postre', label: 'Postre' },
+  { key: 'arroz', label: 'Arroz' },
+  { key: 'ensalada', label: 'Ensalada' },
+  { key: 'invitado', label: 'Invitado por' },
+];
+function readHiddenCols() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('adminCols') || '[]');
+    return new Set(Array.isArray(saved) ? saved.filter((k) => ADMIN_COLS.some((c) => c.key === k && !c.fixed)) : []);
+  } catch { return new Set(); }
+}
+function saveHiddenCols(hidden) {
+  try { localStorage.setItem('adminCols', JSON.stringify([...hidden])); } catch { /* sin almacenamiento: solo esta sesión */ }
+}
+
+function setAdminMenu(menu, open) {
+  const list = menu.querySelector('.admin-menu-list');
+  const trigger = menu.querySelector('.admin-menu-trigger');
+  list.hidden = !open;
+  trigger.setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  // position: fixed para que la tabla con scroll no lo recorte; se ubica junto al disparador.
+  const r = trigger.getBoundingClientRect();
+  const h = list.offsetHeight;
+  list.style.left = `${Math.max(8, r.right - list.offsetWidth)}px`;
+  list.style.top = `${r.bottom + h + 6 > innerHeight ? r.top - h - 6 : r.bottom + 6}px`;
+}
+function closeAdminMenus(except = null) {
+  document.querySelectorAll('.admin-menu').forEach((m) => {
+    if (m !== except && !m.querySelector('.admin-menu-list').hidden) setAdminMenu(m, false);
+  });
+}
+// Abre/cierra un menú al pulsar su disparador; al abrir, el foco va a la primera opción.
+const wireAdminTrigger = (trigger) => (trigger.onclick = () => {
+  const m = trigger.closest('.admin-menu');
+  const open = trigger.getAttribute('aria-expanded') !== 'true';
+  closeAdminMenus(m);
+  setAdminMenu(m, open);
+  if (open) m.querySelector('.admin-menu-list button:not(:disabled), .admin-menu-list input:not(:disabled)').focus();
+});
+document.addEventListener('click', (e) => { if (!e.target.closest?.('.admin-menu')) closeAdminMenus(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const trigger = document.querySelector('.admin-menu-trigger[aria-expanded="true"]');
+  if (!trigger) return;
+  setAdminMenu(trigger.closest('.admin-menu'), false);
+  trigger.focus();
+});
+// Con scroll o cambio de tamaño el menú fijo se cierra para no quedar desalineado.
+addEventListener('scroll', () => closeAdminMenus(), true);
+addEventListener('resize', () => closeAdminMenus());
+
 async function renderAdmin() {
   const key = sessionStorage.getItem('adminKey');
   const login = (msg = '') => {
@@ -543,45 +606,206 @@ async function renderAdmin() {
     $('#enter').onclick = () => { sessionStorage.setItem('adminKey', $('#key').value); renderAdmin(); };
   };
   if (!key) return login();
-  const res = await api('/api/admin/guests', { headers: { authorization: `Bearer ${key}` } });
+  view.innerHTML = `<h2>Administración</h2><p class="lead">Cargando…</p>`;
+  // La vista necesita la config (proteínas, postres, arroces, ensaladas). Al recargar en #/admin aún no está cargada: se pide junto con la lista.
+  const [res] = await Promise.all([
+    api('/api/admin/guests', { headers: { authorization: `Bearer ${key}` } }),
+    loadConfig(),
+  ]);
   if (!res.ok) { sessionStorage.removeItem('adminKey'); return login('Clave incorrecta o no configurada.'); }
   const { guests } = res.data;
   const name = (list, id) => list.find((o) => o.id === id)?.label ?? id;
-  view.innerHTML = `<h2>Administración</h2><p>${confirmadosLabel(guests.length)}</p>
-    <div class="actions"><button class="btn secondary" id="csv">Descargar CSV</button><button class="btn secondary" id="logout">Salir</button></div>
-    <div class="table-wrap"><table><thead><tr><th>Nombre</th><th>Contacto</th><th>Proteína</th><th>Postre</th><th>Arroz</th><th>Ensalada</th><th>Invitado por</th><th>Enlace</th><th></th></tr></thead><tbody>
-    ${guests.map((g, i) => `<tr><td>${esc(g.fullName)}<br><small>${esc(g.alias)}</small></td><td>${esc(g.email || g.phone)}</td><td>${esc(name(config.proteins, g.proteinVote))}</td><td>${esc(name(config.desserts, g.dessertVote))}</td><td>${esc(name(config.rices, g.rice))}</td><td>${esc(name(config.salads, g.salad))}</td><td>${g.invitedBy ? esc(guests.find((x) => x.alias === g.invitedBy)?.fullName ?? g.invitedBy) : '—'}</td><td><button class="btn secondary" data-copy="${i}">Copiar enlace</button></td><td><button class="btn secondary" data-del="${esc(g.alias)}">Borrar</button></td></tr>`).join('')}
-    </tbody></table></div>
+  // Valores crudos (sin escapar) por clave de ADMIN_COLS. Lo usan la tabla, las tarjetas, el CSV y el PDF.
+  const values = (g) => ({
+    nombre: g.fullName,
+    contacto: g.email || g.phone || '',
+    proteina: name(config.proteins, g.proteinVote),
+    postre: name(config.desserts, g.dessertVote),
+    arroz: name(config.rices, g.rice),
+    ensalada: name(config.salads, g.salad),
+    invitado: g.invitedBy ? (guests.find((x) => x.alias === g.invitedBy)?.fullName ?? g.invitedBy) : '—',
+  });
+  // Mismos datos para ambas vistas: tabla y tarjetas usan estos campos (ya escapados para HTML).
+  const fields = (g) => {
+    const v = values(g);
+    return ADMIN_COLS.slice(1).map((c) => [c.label, esc(v[c.key])]);
+  };
+  // Un solo control por invitado: botón de tres puntos con menú (Copiar enlace / Borrar). Mismos data-copy / data-del en ambas vistas.
+  const menu = (i, g) => `<div class="admin-menu">
+      <button type="button" class="admin-kebab admin-menu-trigger" aria-label="Opciones de ${esc(g.fullName)}" title="Opciones de ${esc(g.fullName)}" aria-expanded="false">${ADMIN_KEBAB_SVG}</button>
+      <div class="admin-menu-list" hidden>
+        <button type="button" data-copy="${i}">Copiar enlace</button>
+        <button type="button" class="admin-danger" data-del="${esc(g.alias)}">Borrar</button>
+      </div>
+    </div>`;
+  // Columnas ocultas por la preferencia guardada (solo afecta a la tabla; las tarjetas muestran todo).
+  const hiddenCols = readHiddenCols();
+  const hiddenAttr = (key) => (hiddenCols.has(key) ? ' hidden' : '');
+  // Columnas que se exportan (CSV y PDF): las visibles según "Mostrar columnas". "nombre" siempre va.
+  const visibleCols = () => ADMIN_COLS.filter((c) => c.fixed || !hiddenCols.has(c.key));
+  // Engranaje de opciones (Mostrar columnas · Recargar). En tabla va en el encabezado; en tarjetas, en la barra de herramientas.
+  const optionsMenu = (triggerClass) => `<div class="admin-menu admin-options">
+      <button type="button" class="admin-menu-trigger ${triggerClass}" aria-label="Opciones de la lista" title="Opciones de la lista" aria-expanded="false">${ADMIN_GEAR_SVG}</button>
+      <div class="admin-menu-list admin-options-list" hidden>
+        <fieldset class="admin-menu-section">
+          <legend>Mostrar columnas</legend>
+          ${ADMIN_COLS.map((c) => `<label class="admin-check"><input type="checkbox" data-colcheck="${c.key}"${c.fixed ? ' checked disabled' : hiddenCols.has(c.key) ? '' : ' checked'}> ${c.label}</label>`).join('')}
+        </fieldset>
+        <button type="button" id="admin-reload">Recargar</button>
+      </div>
+    </div>`;
+  const fieldKeys = ADMIN_COLS.slice(1).map((c) => c.key); // mismo orden que fields()
+  const tableHtml = `<div class="table-wrap admin-table-wrap"><table><thead><tr>${ADMIN_COLS.map((c) => `<th data-col="${c.key}"${hiddenAttr(c.key)}>${c.label}</th>`).join('')}<th class="admin-actions"><span class="admin-sr-only">Acciones</span>${optionsMenu('admin-gear-head')}</th></tr></thead><tbody>
+    ${guests.map((g, i) => `<tr><td data-col="nombre">${esc(g.fullName)}<br><small>${esc(g.alias)}</small></td>${fields(g).map(([, v], j) => `<td data-col="${fieldKeys[j]}"${hiddenAttr(fieldKeys[j])}>${v}</td>`).join('')}<td class="admin-actions">${menu(i, g)}</td></tr>`).join('')}
+    </tbody></table></div>`;
+  const cardsHtml = `<div class="admin-cards">${guests.map((g, i) => `<article class="card admin-guest">
+    <div class="admin-guest-head"><div><h3>${esc(g.fullName)}</h3><small>${esc(g.alias)}</small></div>${menu(i, g)}</div>
+    <dl>${fields(g).map(([label, v]) => `<dt>${label}</dt><dd>${v}</dd>`).join('')}</dl>
+  </article>`).join('')}</div>`;
+  view.innerHTML = `<div class="admin-head"><h2>Administración</h2><button class="btn secondary admin-logout" id="logout">Salir</button></div>
+    <p>${confirmadosLabel(guests.length)}</p>
+    <div class="actions admin-actions-bar">
+      <div class="admin-menu admin-download">
+        <button type="button" class="btn secondary admin-menu-trigger" aria-expanded="false">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Descargar<svg class="admin-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <div class="admin-menu-list" hidden>
+          <button type="button" id="download-csv">CSV</button>
+          <button type="button" id="download-pdf">PDF</button>
+        </div>
+      </div>
+      <div class="admin-view-toggle" role="group" aria-label="Forma de mostrar la lista">
+        <button type="button" data-view="table" aria-label="Ver lista como tabla" aria-pressed="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/></svg><span class="admin-view-label">Tabla</span>
+        </button>
+        <button type="button" data-view="cards" aria-label="Ver lista como tarjetas" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg><span class="admin-view-label">Tarjetas</span>
+        </button>
+      </div>
+      <div id="admin-options-slot" class="admin-options-slot"></div>
+    </div>
+    <div id="admin-msg" class="form-error" role="alert"></div>
+    <div id="admin-list" class="admin-list"></div>
     <div id="admin-link"></div>`;
   $('#logout').onclick = () => { sessionStorage.removeItem('adminKey'); renderAdmin(); };
+  // Descargar: CSV y PDF se arman en el cliente con los datos ya cargados y solo con las columnas visibles.
+  const download = view.querySelector('.admin-download');
+  wireAdminTrigger(download.querySelector('.admin-menu-trigger'));
+  // CSV: sin tokens ni enlaces; los valores salen de values(), que solo tiene campos de la tabla.
+  const exportCsv = () => {
+    const csv = buildGuestsCsv(visibleCols(), guests.map(values));
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'invitados.csv';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 0);
+  };
+  $('#download-csv').onclick = () => {
+    setAdminMenu(download, false);
+    exportCsv();
+  };
+  // PDF: el servidor no lo genera. Se abre una hoja de impresión limpia con los datos ya cargados y se llama a print();
+  // el usuario elige "Guardar como PDF". Todo valor pasa por esc(); sin tokens ni enlaces.
+  const exportPdf = () => {
+    const msg = $('#admin-msg');
+    msg.textContent = '';
+    // window.open debe ir en el mismo gesto del usuario (antes de cualquier await) para que el navegador no lo bloquee.
+    const w = window.open('', '_blank');
+    if (!w) { msg.textContent = 'El navegador bloqueó la ventana para generar el PDF. Permite las ventanas emergentes de este sitio e inténtalo de nuevo.'; return; }
+    w.opener = null;
+    const title = 'Cena Navideña entre Amigos — Invitados';
+    const cols = visibleCols();
+    const rows = guests.map((g) => {
+      const v = values(g);
+      return `<tr>${cols.map((c) => `<td>${esc(v[c.key])}</td>`).join('')}</tr>`;
+    }).join('');
+    w.document.open();
+    w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(title)}</title>
+<style>
+  @page { size: A4 landscape; margin: 12mm; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1d2e27; font-size: 10pt; }
+  h1 { font-size: 16pt; margin: 0 0 4pt; }
+  .meta { margin: 0 0 12pt; color: #4a5a53; }
+  table { width: 100%; border-collapse: collapse; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+  th, td { text-align: left; vertical-align: top; padding: 5pt 6pt; border-bottom: .5pt solid #bfc8c2; overflow-wrap: anywhere; }
+  th { font-size: 8.5pt; text-transform: uppercase; letter-spacing: .5pt; background: #eef1ec; border-bottom: 1pt solid #1d2e27; }
+  td small { color: #4a5a53; }
+  .empty { color: #4a5a53; font-style: italic; }
+  @media screen { body { margin: 24px; } }
+</style></head><body>
+<h1>${esc(title)}</h1>
+<p class="meta">Generado el ${esc(fmtDate(new Date().toISOString()))} · ${esc(confirmadosLabel(guests.length))}</p>
+<table>
+<thead><tr>${cols.map((c) => `<th scope="col">${esc(c.label)}</th>`).join('')}</tr></thead>
+<tbody>${rows || `<tr><td class="empty" colspan="${cols.length}">Aún no hay invitados.</td></tr>`}</tbody>
+</table>
+</body></html>`);
+    w.document.close();
+    // Se imprime cuando la hoja termina de cargar, para que la tabla ya esté pintada.
+    w.onload = () => { w.focus(); w.print(); };
+  };
+  $('#download-pdf').onclick = () => {
+    setAdminMenu(download, false);
+    exportPdf();
+  };
   // Enlace personal del invitado (token solo disponible para la administración). Si el portapapeles no está, se muestra seleccionable.
-  view.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = async () => {
+  const copyLink = async (b) => {
     const g = guests[+b.dataset.copy];
     const link = fichaUrl(g.alias, g.token);
+    const m = b.closest('.admin-menu');
     try {
       await navigator.clipboard.writeText(link);
       b.textContent = 'Copiado';
-      setTimeout(() => (b.textContent = 'Copiar enlace'), 1500);
+      setTimeout(() => { b.textContent = 'Copiar enlace'; setAdminMenu(m, false); }, 1500);
     } catch {
+      setAdminMenu(m, false);
       $('#admin-link').innerHTML = `<div class="card"><p>Copia el enlace de <b>${esc(g.fullName)}</b>:</p><div class="link-box" id="admin-link-box">${esc(link)}</div></div>`;
       const range = document.createRange();
       range.selectNodeContents($('#admin-link-box'));
       getSelection().removeAllRanges();
       getSelection().addRange(range);
     }
-  }));
-  $('#csv').onclick = async () => {
-    const r = await fetch('/api/admin/export.csv', { headers: { authorization: `Bearer ${key}` } });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(await r.blob());
-    a.download = 'invitados.csv';
-    a.click();
   };
-  view.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
-    if (!confirm(`¿Borrar a ${b.dataset.del}?`)) return;
+  const removeGuest = async (b) => {
+    setAdminMenu(b.closest('.admin-menu'), false);
+    const nombre = guests.find((x) => x.alias === b.dataset.del)?.fullName ?? b.dataset.del;
+    if (!confirm(`¿Borrar a ${nombre}? Se quitará de la lista y no se puede deshacer.`)) return;
     await api(`/api/admin/guests/${b.dataset.del}`, { method: 'DELETE', headers: { authorization: `Bearer ${key}` } });
     renderAdmin();
+  };
+  // Pinta la lista en la vista pedida y vuelve a enlazar botones de opciones, copiar y borrar (la lista se reemplaza completa).
+  const drawList = (mode) => {
+    const list = $('#admin-list');
+    list.innerHTML = mode === 'cards' ? cardsHtml : tableHtml;
+    // El engranaje está en el encabezado de la tabla; en tarjetas (sin encabezado) se muestra en la barra.
+    $('#admin-options-slot').innerHTML = mode === 'cards' ? optionsMenu('btn secondary admin-gear') : '';
+    list.querySelectorAll('.admin-kebab').forEach(wireAdminTrigger);
+    list.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = () => copyLink(b)));
+    list.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => removeGuest(b)));
+    // Opciones: marcar casillas no cierra el menú; Recargar sí.
+    view.querySelectorAll('.admin-options .admin-menu-trigger').forEach(wireAdminTrigger);
+    view.querySelectorAll('[data-colcheck]').forEach((cb) => (cb.onchange = () => {
+      const key = cb.dataset.colcheck;
+      if (cb.checked) hiddenCols.delete(key); else hiddenCols.add(key);
+      view.querySelectorAll(`[data-col="${key}"]`).forEach((el) => (el.hidden = !cb.checked));
+      saveHiddenCols(hiddenCols);
+    }));
+    view.querySelector('#admin-reload').onclick = () => {
+      closeAdminMenus();
+      renderAdmin();
+    };
+    view.querySelectorAll('[data-view]').forEach((t) => t.setAttribute('aria-pressed', String(t.dataset.view === mode)));
+  };
+  view.querySelectorAll('[data-view]').forEach((t) => (t.onclick = () => {
+    try { localStorage.setItem('adminView', t.dataset.view); } catch { /* sin almacenamiento: solo esta sesión */ }
+    drawList(t.dataset.view);
   }));
+  let mode = 'table';
+  try { if (localStorage.getItem('adminView') === 'cards') mode = 'cards'; } catch { /* valor por defecto */ }
+  drawList(mode);
 }
 
 async function render() {
