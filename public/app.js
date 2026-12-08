@@ -19,6 +19,7 @@ const aliasFromName = (name) => {
   return p.length ? slugify(p.length > 1 ? `${p[0]} ${p[p.length - 1]}` : p[0]) : '';
 };
 const fmtDate = (iso) => new Intl.DateTimeFormat('es-EC', { dateStyle: 'long', timeStyle: 'short', timeZone: 'America/Guayaquil' }).format(new Date(iso));
+const confirmadosLabel = (n) => (n === 1 ? '1 persona confirmada' : `${n} personas confirmadas`);
 const optionsHtml = (list, selected) =>
   `<option value="">Selecciona una opción</option>` +
   list.map((o) => `<option value="${esc(o.id)}"${o.id === selected ? ' selected' : ''}>${esc(o.label)}${o.detail ? ` — ${esc(o.detail)}` : ''}</option>`).join('');
@@ -371,12 +372,14 @@ const SEAL = `<svg viewBox="0 0 440 440" aria-hidden="true" focusable="false">
 
 async function renderHome() {
   await loadConfig();
-  const { confirmed, event, available, closed } = config;
-  const pct = Math.round((confirmed / event.capacity) * 1000) / 10;
-  const pctText = String(pct).replace('.', ',');
-  const off = closed || available === 0 ? 'disabled' : '';
-  floatConfirm.disabled = closed || available === 0;
-  const notice = closed ? 'Las confirmaciones ya cerraron.' : available === 0 ? 'Ya no quedan cupos.' : '';
+  const { confirmed, event, minimum, reached, closed } = config;
+  // La barra llega al 100% al alcanzar el mínimo; si hay más invitados, sigue en 100%.
+  const pct = Math.min(100, Math.round((confirmed / minimum) * 1000) / 10);
+  const missing = Math.max(0, minimum - confirmed);
+  const progress = reached ? `Ya se alcanzó el mínimo de ${minimum} personas.` : `Faltan ${missing} para el mínimo de ${minimum}.`;
+  const off = closed ? 'disabled' : '';
+  floatConfirm.disabled = closed;
+  const notice = closed ? 'Las confirmaciones ya cerraron.' : '';
   const closesAt = esc(fmtDate(event.closesAt));
   view.innerHTML = `
     <section class="hero">
@@ -419,7 +422,7 @@ async function renderHome() {
           <span class="icon-ring">${ICON_GLASS}</span>
           <p class="eyebrow">El encuentro</p>
           <h3>Cena navideña</h3>
-          <p>Para ${event.capacity} invitados en ${esc(event.city)}.</p>
+          <p>Para al menos ${minimum} invitados en ${esc(event.city)}.</p>
         </article>
         <article class="card plan-card cream">
           <div class="plan-top">
@@ -431,9 +434,9 @@ async function renderHome() {
         </article>
         <article class="card plan-card dark">
           <p class="eyebrow">La lista</p>
-          <div class="big">${confirmed} de ${event.capacity}</div>
+          <div class="big">${confirmadosLabel(confirmed)} · mínimo ${minimum}</div>
           <div class="meter"><i style="width:${pct}%"></i></div>
-          <p>${pctText} % confirmado · ${available} cupos disponibles</p>
+          <p>${progress}</p>
           <a class="btn secondary" href="#/resultados">Ver la lista</a>
         </article>
       </div>
@@ -448,7 +451,7 @@ async function renderHome() {
       </div>
       <div class="band-action">
         <button class="btn" data-open-confirm ${off}>Llenar mi ficha</button>
-        <span class="pill-ok">${available} lugares disponibles</span>
+        <span class="pill-ok">${confirmadosLabel(confirmed)} · mínimo ${minimum}</span>
       </div>
     </section>`;
   view.querySelectorAll('[data-open-confirm]').forEach((b) => b.addEventListener('click', openConfirm));
@@ -466,7 +469,7 @@ async function renderResults() {
   const win = (w) => (w ? `<b>${esc(w.label)}</b>` : '<i>Aún sin votos</i>');
   view.innerHTML = `
     <h2>Resultados</h2>
-    <div class="card"><div class="big">${r.confirmed} de ${r.capacity}</div>
+    <div class="card"><div class="big">${confirmadosLabel(r.confirmed)} (mínimo ${r.minimum})</div>
       <div>${r.confirmed ? 'confirmados' : 'Todavía no hay confirmados.'}</div></div>
     <div class="card"><h3>Ganadores para todos</h3><p>Proteína: ${win(r.winners.protein)}</p><p>Postre: ${win(r.winners.dessert)}</p>
       <small>${r.closed ? 'Votación cerrada.' : 'Resultado parcial: puede cambiar hasta el cierre.'}</small></div>
@@ -522,9 +525,9 @@ async function renderAdmin() {
   if (!key) return login();
   const res = await api('/api/admin/guests', { headers: { authorization: `Bearer ${key}` } });
   if (!res.ok) { sessionStorage.removeItem('adminKey'); return login('Clave incorrecta o no configurada.'); }
-  const { guests, capacity } = res.data;
+  const { guests, minimum } = res.data;
   const name = (list, id) => list.find((o) => o.id === id)?.label ?? id;
-  view.innerHTML = `<h2>Administración</h2><p>${guests.length} de ${capacity} confirmados</p>
+  view.innerHTML = `<h2>Administración</h2><p>${confirmadosLabel(guests.length)} (mínimo ${minimum})</p>
     <div class="actions"><button class="btn secondary" id="csv">Descargar CSV</button><button class="btn secondary" id="logout">Salir</button></div>
     <div class="table-wrap"><table><thead><tr><th>Nombre</th><th>Contacto</th><th>Proteína</th><th>Postre</th><th>Arroz</th><th>Ensalada</th><th>Enlace</th><th></th></tr></thead><tbody>
     ${guests.map((g, i) => `<tr><td>${esc(g.fullName)}<br><small>${esc(g.alias)}</small></td><td>${esc(g.email || g.phone)}</td><td>${esc(name(config.proteins, g.proteinVote))}</td><td>${esc(name(config.desserts, g.dessertVote))}</td><td>${esc(name(config.rices, g.rice))}</td><td>${esc(name(config.salads, g.salad))}</td><td><button class="btn secondary" data-copy="${i}">Copiar enlace</button></td><td><button class="btn secondary" data-del="${esc(g.alias)}">Borrar</button></td></tr>`).join('')}
