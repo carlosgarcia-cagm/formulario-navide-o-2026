@@ -1,3 +1,5 @@
+import { isValidPhone, maskPhone, PHONE_ERROR, toLocalPhone } from './phone.js';
+
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const api = async (path, opts = {}) => {
@@ -40,31 +42,31 @@ function formHtml(g = {}) {
       <input id="fullName" name="fullName" autocomplete="name" value="${esc(g.fullName)}" required>
       <div class="error" data-err="fullName"></div>
       <label for="alias">Alias para tu enlace</label>
-      <input id="alias" name="alias" placeholder="nombre-apellido" value="${esc(g.alias)}" ${g.alias ? 'readonly' : ''}>
+      <input id="alias" name="alias" placeholder="nombre-apellido" value="${esc(g.alias)}" ${g.alias ? 'readonly' : 'required'}>
       <div class="error" data-err="alias"></div>
       <label for="channel">Enviar mi enlace por</label>
-      <select id="channel" name="channel">${c.channels.map((o) => `<option value="${o.id}"${o.id === channel ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select>
+      <select id="channel" name="channel" required>${c.channels.map((o) => `<option value="${o.id}"${o.id === channel ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select>
       <div id="email-wrap"><label for="email">Tu correo</label><input id="email" name="email" type="email" autocomplete="email" value="${esc(g.email)}"><div class="error" data-err="email"></div></div>
-      <div id="phone-wrap"><label for="phone">Tu celular</label><input id="phone" name="phone" type="tel" inputmode="numeric" placeholder="09XXXXXXXX" autocomplete="tel" value="${esc(g.phone)}"><div class="error" data-err="phone"></div></div>
+      <div id="phone-wrap"><label for="phone">Tu celular</label><input id="phone" name="phone" type="tel" inputmode="numeric" maxlength="12" placeholder="09XXXXXXXX" autocomplete="tel" value="${esc(maskPhone(g.phone))}"><div class="error" data-err="phone"></div></div>
     </fieldset>
     <fieldset>
       <legend>Votación global</legend>
       <p class="hint">La proteína y el postre más votados serán para todos.</p>
       <label for="proteinVote">Proteína</label>
-      <select id="proteinVote" name="proteinVote">${optionsHtml(c.proteins, g.proteinVote)}</select>
+      <select id="proteinVote" name="proteinVote" required>${optionsHtml(c.proteins, g.proteinVote)}</select>
       <div class="error" data-err="proteinVote"></div>
       <label for="dessertVote">Postre</label>
-      <select id="dessertVote" name="dessertVote">${optionsHtml(c.desserts, g.dessertVote)}</select>
+      <select id="dessertVote" name="dessertVote" required>${optionsHtml(c.desserts, g.dessertVote)}</select>
       <div class="error" data-err="dessertVote"></div>
     </fieldset>
     <fieldset>
       <legend>Votación individual</legend>
       <p class="hint">Elige tus propias guarniciones.</p>
       <label for="rice">Tu arroz</label>
-      <select id="rice" name="rice">${optionsHtml(c.rices, g.rice)}</select>
+      <select id="rice" name="rice" required>${optionsHtml(c.rices, g.rice)}</select>
       <div class="error" data-err="rice"></div>
       <label for="salad">Tu ensalada</label>
-      <select id="salad" name="salad">${optionsHtml(c.salads, g.salad)}</select>
+      <select id="salad" name="salad" required>${optionsHtml(c.salads, g.salad)}</select>
       <div class="error" data-err="salad"></div>
     </fieldset>
     <div class="form-error" id="form-error" role="alert"></div>
@@ -72,25 +74,122 @@ function formHtml(g = {}) {
   </form>`;
 }
 
+const NAME_ERROR = 'Ingresa tu nombre y apellido.';
+const ALIAS_ERROR = 'El alias debe tener entre 3 y 40 caracteres (letras, números y guiones).';
+const EMAIL_ERROR = 'Ingresa un correo válido.';
+const CHANNEL_ERROR = 'Elige cómo recibir tu enlace.';
+const REQUIRED_ERRORS = {
+  proteinVote: 'Vota por una proteína.',
+  dessertVote: 'Vota por un postre.',
+  rice: 'Elige tu arroz.',
+  salad: 'Elige tu ensalada.',
+};
+
+// Mismas reglas y textos que parseGuest en src/validation.ts (el servidor sigue siendo la fuente de verdad).
+function validateGuest(form, editing) {
+  const errors = {};
+  const fullName = form.fullName.value.trim().replace(/\s+/g, ' ');
+  if (fullName.length < 3 || fullName.length > 80 || fullName.split(' ').length < 2) errors.fullName = NAME_ERROR;
+  if (!editing) {
+    const alias = slugify(form.alias.value.trim());
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(alias) || alias.length < 3 || alias.length > 40) errors.alias = ALIAS_ERROR;
+  }
+  const channel = form.channel.value;
+  if (!config.channels.some((c) => c.id === channel)) errors.channel = CHANNEL_ERROR;
+  if (channel === 'email') {
+    const email = form.email.value.trim().toLowerCase();
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 120) errors.email = EMAIL_ERROR;
+  } else if (channel === 'whatsapp' && !isValidPhone(form.phone.value)) {
+    errors.phone = PHONE_ERROR;
+  }
+  const lists = { proteinVote: config.proteins, dessertVote: config.desserts, rice: config.rices, salad: config.salads };
+  for (const [k, msg] of Object.entries(REQUIRED_ERRORS)) {
+    if (!lists[k].some((o) => o.id === form[k].value)) errors[k] = msg;
+  }
+  return errors;
+}
+
+function setFieldError(form, name, msg) {
+  const node = $(`[data-err="${name}"]`, form);
+  if (node) node.textContent = msg;
+  const field = form.elements[name];
+  if (field?.setAttribute) field.setAttribute('aria-invalid', msg ? 'true' : 'false');
+}
+
+// Muestra los errores bajo cada campo y enfoca el primero (en orden de pantalla).
+function showErrors(form, errors) {
+  let first = null;
+  for (const node of form.querySelectorAll('[data-err]')) {
+    const name = node.dataset.err;
+    setFieldError(form, name, errors[name] || '');
+    if (errors[name] && !first) first = form.elements[name];
+  }
+  if (first) {
+    first.focus();
+    first.scrollIntoView({ block: 'center' });
+  }
+}
+
 function wireForm(root, { editing, token, onSaved }) {
   const form = $('#guest-form', root);
   const sync = () => {
     const ch = form.channel.value;
-    $('#email-wrap', form).hidden = ch !== 'email';
-    $('#phone-wrap', form).hidden = ch !== 'whatsapp';
+    const isEmail = ch === 'email';
+    const isWhatsapp = ch === 'whatsapp';
+    $('#email-wrap', form).hidden = !isEmail;
+    $('#phone-wrap', form).hidden = !isWhatsapp;
+    // Solo los campos visibles son obligatorios; los ocultos no bloquean el envío.
+    form.email.required = isEmail;
+    form.phone.required = isWhatsapp;
   };
   form.channel.addEventListener('change', sync);
   sync();
+
+  // Máscara del celular: solo dígitos, grupos 3-3-4, +593 convertido a 09.
+  const phone = form.phone;
+  const checkPhone = () => {
+    const digits = phone.value.replace(/\D/g, '');
+    const shown = phone.getAttribute('aria-invalid') === 'true';
+    if (digits.length >= 10 || shown) setFieldError(form, 'phone', isValidPhone(phone.value) ? '' : PHONE_ERROR);
+  };
+  phone.addEventListener('input', () => {
+    const masked = maskPhone(phone.value);
+    if (phone.value !== masked) phone.value = masked;
+    checkPhone();
+  });
+  phone.addEventListener('paste', (ev) => {
+    ev.preventDefault();
+    const text = ev.clipboardData?.getData('text') ?? '';
+    const start = phone.selectionStart ?? phone.value.length;
+    const end = phone.selectionEnd ?? start;
+    phone.value = maskPhone(phone.value.slice(0, start) + text + phone.value.slice(end));
+    checkPhone();
+  });
+  phone.addEventListener('blur', () => {
+    if (phone.value.trim()) setFieldError(form, 'phone', isValidPhone(phone.value) ? '' : PHONE_ERROR);
+  });
+
   let aliasTouched = false;
   form.alias.addEventListener('input', () => { aliasTouched = true; });
   form.fullName.addEventListener('input', () => {
     if (!editing && !aliasTouched) form.alias.value = aliasFromName(form.fullName.value);
   });
+  // Al corregir un campo, su error desaparece (el celular tiene su propia validación en vivo).
+  form.addEventListener('input', (ev) => {
+    if (ev.target.name && ev.target.name !== 'phone') setFieldError(form, ev.target.name, '');
+  });
+  form.addEventListener('change', (ev) => {
+    if (ev.target.name && ev.target.name !== 'phone') setFieldError(form, ev.target.name, '');
+  });
+
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
-    root.querySelectorAll('[data-err]').forEach((n) => (n.textContent = ''));
+    form.querySelectorAll('[data-err]').forEach((n) => setFieldError(form, n.dataset.err, ''));
     $('#form-error', form).textContent = '';
+    const errors = validateGuest(form, editing);
+    if (Object.keys(errors).length > 0) return showErrors(form, errors);
     const body = Object.fromEntries(new FormData(form));
+    if (body.channel === 'whatsapp') body.phone = toLocalPhone(body.phone);
     const btn = $('button[type=submit]', form);
     btn.disabled = true;
     const url = editing ? `/api/guests/${body.alias}?k=${encodeURIComponent(token)}` : '/api/guests';
@@ -98,12 +197,8 @@ function wireForm(root, { editing, token, onSaved }) {
     btn.disabled = false;
     if (res.ok) return onSaved(res.data, body);
     const errs = res.data?.errors;
-    if (errs) {
-      for (const [k, msg] of Object.entries(errs)) { const n = $(`[data-err="${k}"]`, form); if (n) n.textContent = msg; }
-      $('[data-err]:not(:empty)', form)?.scrollIntoView({ block: 'center' });
-    } else {
-      $('#form-error', form).textContent = res.data?.message || 'No pudimos guardar. Intenta de nuevo.';
-    }
+    if (errs) showErrors(form, errs);
+    else $('#form-error', form).textContent = res.data?.message || 'No pudimos guardar. Intenta de nuevo.';
   });
 }
 
