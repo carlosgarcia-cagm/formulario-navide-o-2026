@@ -19,6 +19,7 @@ interface GuestRow {
   rice: string;
   salad: string;
   edit_token: string;
+  invited_by: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -106,18 +107,25 @@ async function getResults(env: Env) {
   };
 }
 
-async function createGuest(req: Request, env: Env) {
+async function createGuest(req: Request, env: Env, url: URL) {
   if (isClosed()) return json({ error: 'closed', message: 'Las confirmaciones ya cerraron.' }, 403);
+  // Si llegan by/k, la persona nueva se agrega bajo quien invita: ese par debe validar, o no se crea nada.
+  let inviterId: number | null = null;
+  if (url.searchParams.has('by') || url.searchParams.has('k')) {
+    const inviter = await loadOwnGuest(url.searchParams.get('by') ?? '', url.searchParams.get('k'), env);
+    if (!inviter) return json({ error: 'unauthorized' }, 401);
+    inviterId = inviter.id;
+  }
   const parsed = parseGuest(await req.json().catch(() => null));
   if (!parsed.ok) return json({ error: 'validation', errors: parsed.errors }, 400);
   const g = parsed.value;
   const token = newToken();
   try {
     await env.DB.prepare(
-      `INSERT INTO guests (alias, full_name, channel, email, phone, protein_vote, dessert_vote, rice, salad, edit_token)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+      `INSERT INTO guests (alias, full_name, channel, email, phone, protein_vote, dessert_vote, rice, salad, edit_token, invited_by)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`,
     )
-      .bind(g.alias, g.fullName, g.channel, g.email, g.phone, g.proteinVote, g.dessertVote, g.rice, g.salad, token)
+      .bind(g.alias, g.fullName, g.channel, g.email, g.phone, g.proteinVote, g.dessertVote, g.rice, g.salad, token, inviterId)
       .run();
   } catch (e) {
     if (String(e).includes('UNIQUE')) {
@@ -159,9 +167,15 @@ async function adminRoutes(req: Request, env: Env, url: URL) {
   if (!isAdmin(req, env)) return json({ error: 'unauthorized' }, 401);
   if (url.pathname === '/api/admin/guests' && req.method === 'GET') {
     const { results } = await env.DB.prepare('SELECT * FROM guests ORDER BY created_at').all<GuestRow>();
+    const aliasById = new Map(results.map((g) => [g.id, g.alias]));
     return json({
       // El token solo sale por este endpoint admin, para que la organizadora copie el enlace personal.
-      guests: results.map((g) => ({ ...publicGuest(g), token: g.edit_token, createdAt: g.created_at })),
+      guests: results.map((g) => ({
+        ...publicGuest(g),
+        token: g.edit_token,
+        createdAt: g.created_at,
+        invitedBy: g.invited_by == null ? null : aliasById.get(g.invited_by) ?? null,
+      })),
     });
   }
   if (url.pathname === '/api/admin/export.csv' && req.method === 'GET') {
@@ -178,7 +192,11 @@ async function adminRoutes(req: Request, env: Env, url: URL) {
   }
   const del = url.pathname.match(/^\/api\/admin\/guests\/([a-z0-9-]+)$/);
   if (del && req.method === 'DELETE') {
-    await env.DB.prepare('DELETE FROM guests WHERE alias = ?1').bind(del[1]).run();
+    // Quien se borra puede haber invitado a otras personas: esas quedan sin invitador para no romper la clave foránea.
+    await env.DB.batch([
+      env.DB.prepare('UPDATE guests SET invited_by = NULL WHERE invited_by = (SELECT id FROM guests WHERE alias = ?1)').bind(del[1]),
+      env.DB.prepare('DELETE FROM guests WHERE alias = ?1').bind(del[1]),
+    ]);
     return json({ ok: true });
   }
   return json({ error: 'not_found' }, 404);
@@ -191,13 +209,19 @@ export default {
     try {
       if (url.pathname === '/api/config' && req.method === 'GET') return json(await getConfig(env));
       if (url.pathname === '/api/results' && req.method === 'GET') return json(await getResults(env));
-      if (url.pathname === '/api/guests' && req.method === 'POST') return await createGuest(req, env);
+      if (url.pathname === '/api/guests' && req.method === 'POST') return await createGuest(req, env, url);
       const own = url.pathname.match(/^\/api\/guests\/([a-z0-9-]+)$/);
       if (own) {
         const token = url.searchParams.get('k');
         if (req.method === 'GET') {
           const g = await loadOwnGuest(own[1], token, env);
-          return g ? json({ guest: publicGuest(g), closed: isClosed() }) : json({ error: 'not_found' }, 404);
+          if (!g) return json({ error: 'not_found' }, 404);
+          // Solo las personas que este invitador agregó, con su token para que copie y envíe su enlace.
+          const { results } = await env.DB.prepare('SELECT * FROM guests WHERE invited_by = ?1 ORDER BY created_at')
+            .bind(g.id)
+            .all<GuestRow>();
+          const invitees = results.map((i) => ({ ...publicGuest(i), token: i.edit_token }));
+          return json({ guest: publicGuest(g), closed: isClosed(), invitees });
         }
         if (req.method === 'PUT') return await updateGuest(req, env, own[1], token);
       }

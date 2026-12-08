@@ -63,7 +63,7 @@ function sendLinksHtml(guest, link, closed) {
 }
 
 /* ---------- Formulario (crear y editar) ---------- */
-function formHtml(g = {}) {
+function formHtml(g = {}, submit = g.alias ? 'Guardar cambios' : 'Confirmar asistencia') {
   const c = config;
   const channel = g.channel || 'email';
   return `
@@ -102,7 +102,7 @@ function formHtml(g = {}) {
       <div class="error" data-err="salad"></div>
     </fieldset>
     <div class="form-error" id="form-error" role="alert"></div>
-    <div class="actions"><button class="btn" type="submit">${g.alias ? 'Guardar cambios' : 'Confirmar asistencia'}</button></div>
+    <div class="actions"><button class="btn" type="submit">${esc(submit)}</button></div>
   </form>`;
 }
 
@@ -159,7 +159,7 @@ function showErrors(form, errors) {
   }
 }
 
-function wireForm(root, { editing, token, onSaved }) {
+function wireForm(root, { editing, token, inviter = null, onSaved }) {
   const form = $('#guest-form', root);
   const sync = () => {
     const ch = form.channel.value;
@@ -242,7 +242,12 @@ function wireForm(root, { editing, token, onSaved }) {
     if (body.channel === 'whatsapp') body.phone = toLocalPhone(body.phone);
     const btn = $('button[type=submit]', form);
     btn.disabled = true;
-    const url = editing ? `/api/guests/${body.alias}?k=${encodeURIComponent(token)}` : '/api/guests';
+    // Alta: si hay invitador, la persona queda vinculada a quien la agrega (el servidor valida ese par).
+    const url = editing
+      ? `/api/guests/${body.alias}?k=${encodeURIComponent(token)}`
+      : inviter
+        ? `/api/guests?by=${encodeURIComponent(inviter.alias)}&k=${encodeURIComponent(inviter.token)}`
+        : '/api/guests';
     const res = await api(url, { method: editing ? 'PUT' : 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     btn.disabled = false;
     if (res.ok) return onSaved(res.data, body);
@@ -252,75 +257,82 @@ function wireForm(root, { editing, token, onSaved }) {
   });
 }
 
-/* ---------- Personas registradas en esta pestaña (sessionStorage) ---------- */
-const SESSION_KEY = 'registrados';
-function registradosLoad() {
-  try {
-    const list = JSON.parse(sessionStorage.getItem(SESSION_KEY) || '[]');
-    return Array.isArray(list) ? list : [];
-  } catch {
-    return [];
-  }
-}
-// Un registro por alias: si se repite, reemplaza al anterior en vez de duplicarse.
-function registrar(entry) {
-  const list = registradosLoad().filter((r) => r.alias !== entry.alias);
-  list.push(entry);
-  sessionStorage.setItem(SESSION_KEY, JSON.stringify(list));
-  return list;
-}
+/* ---------- Personas agregadas y diálogo de alta ---------- */
+const chLabel = (id) => config.channels.find((c) => c.id === id)?.label ?? id;
 
-function registradosHtml(list) {
-  const closed = closedNow();
-  return list.map((r, i) => `
+// Ficha de una persona con su enlace, copiar y envío. La usan la pantalla de éxito y la lista de Mi ficha.
+function personHtml(p, closed) {
+  const link = fichaUrl(p.alias, p.token);
+  const contact = p.channel === 'email' ? p.email : p.phone;
+  return `
     <li class="registrado">
-      <div><b>${esc(r.fullName)}</b> <small>${esc(r.alias)}</small></div>
-      <div class="link-box">${esc(r.link)}</div>
-      <div class="send-links">${sendLinksHtml(r, r.link, closed)}</div>
-      <div class="actions"><button class="btn secondary" data-copy="${i}">Copiar enlace</button></div>
-    </li>`).join('');
+      <div><b>${esc(p.fullName)}</b> <small>${esc(p.alias)}</small></div>
+      <div class="hint">${esc(chLabel(p.channel))}: ${esc(contact)} · Ya confirmada</div>
+      <div class="link-box">${esc(link)}</div>
+      <div class="send-links">${sendLinksHtml(p, link, closed)}</div>
+      <div class="actions"><button class="btn secondary" data-copy-link="${esc(link)}">Copiar enlace</button></div>
+    </li>`;
+}
+function wireCopy(root) {
+  root.querySelectorAll('[data-copy-link]').forEach((b) => (b.onclick = () =>
+    navigator.clipboard?.writeText(b.dataset.copyLink).then(() => (b.textContent = 'Copiado'))));
 }
 
-function showSuccess(list) {
+function setDialogTitle(text) {
+  $('#confirm-dialog h2').textContent = text;
+}
+
+// Pantalla de éxito: solo la persona recién creada, con su enlace y su envío.
+// "inviter" es quien la agrega; "Agregar otra persona" vuelve a usarlo como invitador.
+function showSuccess(person, inviter) {
   const body = $('#confirm-body');
-  body.innerHTML = `<h3>¡Listo, estás confirmado!</h3>
-    <p>Cada persona tiene su propio enlace personal. Con él puede ver y cambiar su ficha hasta el cierre.</p>
-    <h3>Personas que registraste</h3>
-    <ul class="registrados">${registradosHtml(list)}</ul>
+  const self = person.alias === inviter.alias;
+  const first = String(person.fullName).trim().split(/\s+/)[0];
+  setDialogTitle(self ? 'Confirmar asistencia' : 'Agregar a alguien');
+  body.innerHTML = self
+    ? `<h3>¡Listo, estás confirmado!</h3>
+    <p>Tu enlace personal te permite ver y cambiar tu ficha hasta el cierre. Las personas que agregues aparecerán en Mi ficha.</p>`
+    : `<h3>¡Listo, agregaste a ${esc(first)}!</h3>
+    <p>Envíale su enlace personal. Con él puede ver y cambiar su ficha hasta el cierre.</p>`;
+  body.innerHTML += `
+    <ul class="registrados">${personHtml(person, closedNow())}</ul>
     <p class="hint">Cada enlace es personal. Envíalo a su persona y no lo compartas con otros.</p>
     <div class="actions"><button class="btn" id="add-person">Agregar otra persona</button><a class="btn secondary" href="#/resultados" id="go-results">Ver resultados</a></div>`;
-  body.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = () =>
-    navigator.clipboard?.writeText(list[+b.dataset.copy].link).then(() => (b.textContent = 'Copiado'))));
-  $('#add-person').onclick = showForm;
+  wireCopy(body);
+  $('#add-person').onclick = () => showForm(inviter);
   $('#go-results').onclick = () => dialog.close();
 }
 
-function showForm() {
+// Alta en el diálogo. Sin invitador es la confirmación desde la portada; con invitador, la persona queda bajo quien la agrega.
+function showForm(inviter = null) {
   const body = $('#confirm-body');
-  body.innerHTML = formHtml();
+  setDialogTitle(inviter ? 'Agregar a alguien' : 'Confirmar asistencia');
+  body.innerHTML = formHtml({}, inviter ? 'Agregar persona' : undefined);
   wireForm(body, {
     editing: false,
+    inviter,
     onSaved: ({ alias, token }, sent) => {
-      const list = registrar({
-        alias,
-        fullName: sent.fullName,
-        channel: sent.channel,
-        email: sent.email,
-        phone: sent.phone,
-        link: fichaUrl(alias, token),
-      });
+      const person = { alias, token, fullName: sent.fullName, channel: sent.channel, email: sent.email, phone: sent.phone };
+      if (inviter) {
+        // La lista de Mi ficha se vuelve a leer del servidor al cerrar el diálogo.
+        listaDesactualizada = true;
+        return showSuccess(person, inviter);
+      }
       localStorage.setItem('ficha', `${alias}?k=${token}`);
-      showSuccess(list);
+      showSuccess(person, person);
       render();
     },
   });
 }
 
-// Si ya hay personas registradas en esta pestaña, el diálogo abre con esa lista (sobrevive a recargas).
 function openConfirm() {
-  const list = registradosLoad();
-  if (list.length) showSuccess(list);
-  else showForm();
+  showForm();
+  dialog.showModal();
+  syncFloatConfirm();
+}
+// Desde Mi ficha: agrega a alguien bajo la persona cuya ficha está abierta.
+function openInvite(inviter) {
+  showForm(inviter);
   dialog.showModal();
   syncFloatConfirm();
 }
@@ -328,7 +340,14 @@ function openConfirm() {
 function syncFloatConfirm() {
   floatConfirm.hidden = currentView !== 'home' || dialog.open;
 }
-dialog.addEventListener('close', syncFloatConfirm);
+let listaDesactualizada = false;
+dialog.addEventListener('close', () => {
+  syncFloatConfirm();
+  if (listaDesactualizada) {
+    listaDesactualizada = false;
+    if (currentView === 'ficha') render();
+  }
+});
 floatConfirm.addEventListener('click', openConfirm);
 $('#close-dialog').onclick = () => dialog.close();
 $('#to-top').onclick = () => window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -480,9 +499,16 @@ async function renderFicha(rest) {
   if (alias && token) {
     const res = await api(`/api/guests/${alias}?k=${encodeURIComponent(token)}`);
     if (res.ok) {
-      const { guest, closed } = res.data;
+      const { guest, closed, invitees } = res.data;
       const link = fichaUrl(alias, token);
-      view.innerHTML = `<h2>Mi ficha</h2><p class="lead">${closed ? 'Las confirmaciones ya cerraron; solo puedes consultar tu ficha.' : 'Puedes cambiar tus elecciones hasta el cierre.'}</p>${formHtml(guest)}<div class="card"><b>Tu enlace personal</b><div class="link-box">${esc(link)}</div><div class="send-links" id="send-links">${sendLinksHtml(guest, link, closed)}</div></div>`;
+      view.innerHTML = `<h2>Mi ficha</h2><p class="lead">${closed ? 'Las confirmaciones ya cerraron; solo puedes consultar tu ficha.' : 'Puedes cambiar tus elecciones hasta el cierre.'}</p>${formHtml(guest)}<div class="card"><b>Tu enlace personal</b><div class="link-box">${esc(link)}</div><div class="send-links" id="send-links">${sendLinksHtml(guest, link, closed)}</div></div>
+        <section class="invitees" aria-labelledby="invitees-title">
+          <h3 id="invitees-title">Personas que agregaste</h3>
+          <div class="actions"><button class="btn" id="add-guest"${closed ? ' disabled' : ''}>Agregar a alguien</button></div>
+          ${invitees.length ? `<ul class="registrados">${invitees.map((p) => personHtml(p, closed)).join('')}</ul>` : '<p class="hint">Aún no has agregado a nadie.</p>'}
+        </section>`;
+      $('#add-guest').onclick = () => openInvite({ alias, token });
+      wireCopy(view);
       const form = $('#guest-form');
       if (closed) form.querySelectorAll('input,select,button').forEach((n) => (n.disabled = true));
       else wireForm(view, {
@@ -523,8 +549,8 @@ async function renderAdmin() {
   const name = (list, id) => list.find((o) => o.id === id)?.label ?? id;
   view.innerHTML = `<h2>Administración</h2><p>${confirmadosLabel(guests.length)}</p>
     <div class="actions"><button class="btn secondary" id="csv">Descargar CSV</button><button class="btn secondary" id="logout">Salir</button></div>
-    <div class="table-wrap"><table><thead><tr><th>Nombre</th><th>Contacto</th><th>Proteína</th><th>Postre</th><th>Arroz</th><th>Ensalada</th><th>Enlace</th><th></th></tr></thead><tbody>
-    ${guests.map((g, i) => `<tr><td>${esc(g.fullName)}<br><small>${esc(g.alias)}</small></td><td>${esc(g.email || g.phone)}</td><td>${esc(name(config.proteins, g.proteinVote))}</td><td>${esc(name(config.desserts, g.dessertVote))}</td><td>${esc(name(config.rices, g.rice))}</td><td>${esc(name(config.salads, g.salad))}</td><td><button class="btn secondary" data-copy="${i}">Copiar enlace</button></td><td><button class="btn secondary" data-del="${esc(g.alias)}">Borrar</button></td></tr>`).join('')}
+    <div class="table-wrap"><table><thead><tr><th>Nombre</th><th>Contacto</th><th>Proteína</th><th>Postre</th><th>Arroz</th><th>Ensalada</th><th>Invitado por</th><th>Enlace</th><th></th></tr></thead><tbody>
+    ${guests.map((g, i) => `<tr><td>${esc(g.fullName)}<br><small>${esc(g.alias)}</small></td><td>${esc(g.email || g.phone)}</td><td>${esc(name(config.proteins, g.proteinVote))}</td><td>${esc(name(config.desserts, g.dessertVote))}</td><td>${esc(name(config.rices, g.rice))}</td><td>${esc(name(config.salads, g.salad))}</td><td>${g.invitedBy ? esc(guests.find((x) => x.alias === g.invitedBy)?.fullName ?? g.invitedBy) : '—'}</td><td><button class="btn secondary" data-copy="${i}">Copiar enlace</button></td><td><button class="btn secondary" data-del="${esc(g.alias)}">Borrar</button></td></tr>`).join('')}
     </tbody></table></div>
     <div id="admin-link"></div>`;
   $('#logout').onclick = () => { sessionStorage.removeItem('adminKey'); renderAdmin(); };

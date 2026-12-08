@@ -9,15 +9,22 @@ const ROW = {
   edit_token: TOKEN, created_at: '2026-12-01T10:00:00Z', updated_at: '2026-12-01T10:00:00Z',
 };
 
-// D1 falsa: cualquier consulta devuelve la misma fila (o el conteo), suficiente para las rutas probadas.
+// D1 falsa: cualquier consulta devuelve la misma fila (o el conteo), salvo la de invitados de una persona (sin invitados).
 const fakeEnv = () => {
-  const stmt = {
-    bind: () => stmt,
-    first: async () => ({ n: 1, ...ROW }),
-    all: async () => ({ results: [ROW] }),
-    run: async () => ({ meta: { changes: 1 } }),
+  const makeStmt = (sql) => {
+    const stmt = {
+      bind: () => stmt,
+      first: async () => ({ n: 1, ...ROW }),
+      all: async () => ({ results: /invited_by = \?/.test(sql) ? [] : [ROW] }),
+      run: async () => ({ meta: { changes: 1 } }),
+    };
+    return stmt;
   };
-  return { ASSETS: { fetch: async () => new Response('') }, ADMIN_SECRET: 'secreto', DB: { prepare: () => stmt } };
+  return {
+    ASSETS: { fetch: async () => new Response('') },
+    ADMIN_SECRET: 'secreto',
+    DB: { prepare: makeStmt, batch: async (stmts) => Promise.all(stmts.map((s) => s.run())) },
+  };
 };
 const call = (path, init = {}) => worker.fetch(new Request(`https://x.test${path}`, init), fakeEnv());
 const adminInit = { headers: { authorization: 'Bearer secreto' } };
