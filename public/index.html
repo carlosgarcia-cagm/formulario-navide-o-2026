@@ -6,20 +6,29 @@
   <title>Cena Navideña entre Amigos</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Playfair+Display:wght@500;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="#/">Cena Navideña <span>entre Amigos</span></a>
-    <nav>
+    <a class="brand" href="#/" aria-label="Cena entre amigos, ir al inicio">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/><path d="M5 3v4M19 17v4M3 5h4M17 19h4"/></svg>
+      <span><strong>cena</strong> entre amigos</span>
+    </a>
+    <nav aria-label="Secciones">
       <a href="#/" data-route="home">Inicio</a>
       <a href="#/resultados" data-route="results">Resultados</a>
       <a href="#/ficha" data-route="ficha">Mi ficha</a>
-      <a href="#/admin" data-route="admin">Admin.</a>
     </nav>
+    <a class="admin-link" href="#/admin" data-route="admin" aria-label="Administración">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+      <span class="admin-text">Administración</span>
+    </a>
   </header>
+
   <main id="view"></main>
+
+  <button type="button" class="btn float-confirm" id="float-confirm" data-open-confirm disabled hidden>Confirmar asistencia</button>
 
   <dialog id="confirm-dialog">
     <div class="dialog-head">
@@ -28,6 +37,11 @@
     </div>
     <div id="confirm-body"></div>
   </dialog>
+
+  <footer class="site-foot">
+    <p>Cena Navideña entre Amigos · Diciembre 2026</p>
+    <button type="button" class="to-top" id="to-top">Volver arriba <span aria-hidden="true">↑</span></button>
+  </footer>
 
   <script src="/app.js" type="module"></script>
 </body>

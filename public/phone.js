@@ -23,6 +23,12 @@ export function isValidPhone(raw) {
   return toLocalPhone(raw) !== null;
 }
 
+// Número para wa.me: 593 + los 9 dígitos sin el 0 inicial (09XXXXXXXX → 5939XXXXXXXX). null si no es válido.
+export function toWhatsappNumber(raw) {
+  const local = toLocalPhone(raw);
+  return local ? `${COUNTRY}${local.slice(1)}` : null;
+}
+
 // Texto mostrado en el campo mientras se escribe: grupos 3-3-4, máximo 10 dígitos.
 export function maskPhone(raw) {
   const s = String(raw ?? '');

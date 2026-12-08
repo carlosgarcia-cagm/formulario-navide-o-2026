@@ -15,7 +15,7 @@ sirve el sitio estático de `public/` y la API en `/api/*`, con los datos en D1.
 - Capacidad: 11. Cierre: 10-dic-2026 18:00 (UTC−5). Validados en el servidor.
 - Proteína y postre: votación grupal. Arroz y ensalada: elección individual.
 - Alias automático `nombre-apellido`; celular ecuatoriano de 10 dígitos (`09XXXXXXXX`).
-- El enlace personal se muestra en pantalla al confirmar. No se envía correo ni WhatsApp.
+- El enlace personal se muestra en pantalla al confirmar y en *Mi ficha*. Los botones «Enviar por correo» o «Enviar por WhatsApp» abren tu propio correo o WhatsApp con el mensaje listo; el envío lo haces tú desde tu dispositivo, sin servicios externos ni credenciales.
 
 ## Opciones del menú
 

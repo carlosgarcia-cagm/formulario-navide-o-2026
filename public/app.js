@@ -1,4 +1,4 @@
-import { isValidPhone, maskPhone, PHONE_ERROR, toLocalPhone } from './phone.js';
+import { isValidPhone, maskPhone, PHONE_ERROR, toLocalPhone, toWhatsappNumber } from './phone.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -9,7 +9,9 @@ const api = async (path, opts = {}) => {
 };
 const view = $('#view');
 const dialog = $('#confirm-dialog');
+const floatConfirm = $('#float-confirm');
 let config;
+let currentView = 'home';
 
 const slugify = (t) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9\s-]/g, '').trim().replace(/\s+/g, '-').replace(/-+/g, '-');
 const aliasFromName = (name) => {
@@ -28,6 +30,35 @@ async function loadConfig() {
 
 function fichaUrl(alias, token) {
   return `${location.origin}/#/ficha/${alias}?k=${token}`;
+}
+
+const closedNow = () => Date.now() >= new Date(config.event.closesAt).getTime();
+const EMAIL_SUBJECT = 'Tu enlace para la Cena Navideña entre Amigos';
+const isValidEmail = (v) => v.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+
+function shareMessage(fullName, link, closed) {
+  const first = String(fullName ?? '').trim().split(/\s+/)[0] || '';
+  const base = `Hola${first ? ` ${first}` : ''}, este es tu enlace personal para la Cena Navideña entre Amigos: ${link}. `;
+  return closed
+    ? `${base}Las confirmaciones ya cerraron; puedes consultar tu ficha con este enlace.`
+    : `${base}Guárdalo: con él puedes ver y cambiar tu ficha hasta el cierre (jueves 10 de diciembre, 18:00).`;
+}
+
+// Botón de envío por el canal y contacto indicados. Vacío si el contacto falta o no es válido.
+function sendLinksHtml(guest, link, closed) {
+  const text = shareMessage(guest.fullName, link, closed);
+  if (guest.channel === 'email') {
+    const email = String(guest.email ?? '').trim().toLowerCase();
+    if (!isValidEmail(email)) return '';
+    const href = `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(EMAIL_SUBJECT)}&body=${encodeURIComponent(text)}`;
+    return `<a class="btn secondary" href="${esc(href)}">Enviar por correo</a>`;
+  }
+  if (guest.channel === 'whatsapp') {
+    const number = toWhatsappNumber(guest.phone);
+    if (!number) return '';
+    return `<a class="btn secondary" href="${esc(`https://wa.me/${number}?text=${encodeURIComponent(text)}`)}">Enviar por WhatsApp</a>`;
+  }
+  return '';
 }
 
 /* ---------- Formulario (crear y editar) ---------- */
@@ -207,11 +238,12 @@ function openConfirm() {
   body.innerHTML = formHtml();
   wireForm(body, {
     editing: false,
-    onSaved: ({ alias, token }) => {
+    onSaved: ({ alias, token }, sent) => {
       const link = fichaUrl(alias, token);
       body.innerHTML = `<h3>¡Listo, estás confirmado!</h3>
         <p>Guarda tu enlace personal. Con él puedes ver y cambiar tu ficha hasta el cierre.</p>
         <div class="link-box" id="my-link">${esc(link)}</div>
+        <div class="send-links">${sendLinksHtml(sent, link, closedNow())}</div>
         <div class="actions"><button class="btn" id="copy-link">Copiar enlace</button><a class="btn secondary" href="#/resultados" id="go-results">Ver resultados</a></div>`;
       $('#copy-link').onclick = () => navigator.clipboard?.writeText(link).then(() => ($('#copy-link').textContent = 'Copiado'));
       $('#go-results').onclick = () => dialog.close();
@@ -220,8 +252,16 @@ function openConfirm() {
     },
   });
   dialog.showModal();
+  syncFloatConfirm();
 }
+// El flotante solo se ve en la portada y mientras el diálogo está cerrado.
+function syncFloatConfirm() {
+  floatConfirm.hidden = currentView !== 'home' || dialog.open;
+}
+dialog.addEventListener('close', syncFloatConfirm);
+floatConfirm.addEventListener('click', openConfirm);
 $('#close-dialog').onclick = () => dialog.close();
+$('#to-top').onclick = () => window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 
 /* ---------- Vistas ---------- */
 function countdownHtml() {
@@ -242,35 +282,107 @@ function startCountdown() {
   timer = setInterval(tick, 1000);
 }
 
+// Íconos y sello decorativo de la portada (SVG inline, aria-hidden).
+const ICON_GLASS = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8l-1 7a3 3 0 0 1-6 0L8 3z"/><path d="M12 13v8M9 21h6"/></svg>';
+const ICON_CLOCK = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+const ICON_CHECK = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+const SEAL = `<svg viewBox="0 0 440 440" aria-hidden="true" focusable="false">
+  <defs>
+    <path id="seal-top" d="M 70 220 A 150 150 0 0 1 370 220"/>
+    <path id="seal-bottom" d="M 60 220 A 160 160 0 0 0 380 220"/>
+  </defs>
+  <circle class="glow" cx="220" cy="220" r="214"/>
+  <circle class="ring" cx="220" cy="220" r="210"/>
+  <circle class="ring" cx="220" cy="220" r="152"/>
+  <circle class="ring" cx="220" cy="220" r="100"/>
+  <text><textPath href="#seal-top" startOffset="50%" text-anchor="middle">Una celebración</textPath></text>
+  <text><textPath href="#seal-bottom" startOffset="50%" text-anchor="middle">hecha entre amigos</textPath></text>
+  <path class="mark" d="M220 190v60M190 205l60 30M190 235l60-30"/>
+</svg>`;
+
 async function renderHome() {
   await loadConfig();
   const { confirmed, event, available, closed } = config;
   const pct = Math.round((confirmed / event.capacity) * 1000) / 10;
+  const pctText = String(pct).replace('.', ',');
+  const off = closed || available === 0 ? 'disabled' : '';
+  floatConfirm.disabled = closed || available === 0;
+  const notice = closed ? 'Las confirmaciones ya cerraron.' : available === 0 ? 'Ya no quedan cupos.' : '';
+  const closesAt = esc(fmtDate(event.closesAt));
   view.innerHTML = `
-    <p class="eyebrow">Diciembre · ${esc(event.city)}</p>
-    <h1>Una noche para recordar juntos.</h1>
-    <p class="lead">Una buena mesa, los amigos de siempre y una Navidad que se disfruta sin apuros.</p>
-    <div class="actions">
-      <button class="btn" id="open-confirm" ${closed || available === 0 ? 'disabled' : ''}>Confirmar asistencia</button>
-      <a class="btn secondary" href="#/resultados">Ver menú y resultados</a>
-    </div>
-    ${closed ? '<p class="form-error">Las confirmaciones ya cerraron.</p>' : available === 0 ? '<p class="form-error">Ya no quedan cupos.</p>' : ''}
-    <div class="card">
-      <div class="big">${confirmed} de ${event.capacity}</div>
-      <div class="meter"><i style="width:${pct}%"></i></div>
-      <div>${String(pct).replace('.', ',')} % confirmado · ${available} cupos disponibles</div>
-    </div>
-    <div class="card">
-      <b>Cierre de votaciones</b><div>${esc(fmtDate(event.closesAt))} (hora de Ecuador)</div>
+    <section class="hero">
+      <div class="hero-copy">
+        <p class="eyebrow">Diciembre · ${esc(event.city)}</p>
+        <h1>Una noche para <em>recordar juntos.</em></h1>
+        <p class="lead">Una buena mesa, los amigos de siempre y una Navidad que se disfruta sin apuros.</p>
+        <div class="actions">
+          <button class="btn" id="open-confirm" data-open-confirm ${off}>Confirmar asistencia</button>
+          <a class="btn secondary" href="#/resultados">Ver menú y resultados</a>
+        </div>
+        ${notice ? `<p class="form-error">${notice}</p>` : ''}
+      </div>
+      <div class="seal">${SEAL}</div>
+      <p class="hero-foot"><span>01 / 03</span>Compartir · Elegir · Celebrar</p>
+    </section>
+
+    <section class="strip" aria-label="Cierre de votaciones">
+      <div class="strip-info">
+        ${ICON_CLOCK}
+        <div>
+          <p class="strip-label">Cierre de votaciones</p>
+          <p class="strip-date">${closesAt}</p>
+        </div>
+      </div>
       ${closed ? '' : countdownHtml()}
-    </div>
-    <p class="eyebrow">El plan, en pocas palabras</p>
-    <h2>Una mesa, muchas decisiones.</h2>
-    <p class="lead">Cada invitado elige sus guarniciones. El postre ganador será para todos.</p>
-    <p class="eyebrow">¿Te sumas?</p>
-    <h2>Confirma y elige en un solo paso.</h2>
-    <p class="lead">La proteína y el postre se deciden por votación grupal y cada persona elige sus guarniciones.</p>`;
-  $('#open-confirm')?.addEventListener('click', openConfirm);
+      <p class="strip-tz">Hora de Ecuador <span>UTC−5</span></p>
+    </section>
+
+    <section class="plan">
+      <div class="section-head">
+        <div>
+          <p class="eyebrow">El plan, en pocas palabras</p>
+          <h2>Una mesa, muchas decisiones.</h2>
+        </div>
+        <p class="note">Cada invitado elige sus guarniciones. El postre ganador será para todos.</p>
+      </div>
+      <div class="plan-grid">
+        <article class="card plan-card">
+          <span class="icon-ring">${ICON_GLASS}</span>
+          <p class="eyebrow">El encuentro</p>
+          <h3>Cena navideña</h3>
+          <p>Para ${event.capacity} invitados en ${esc(event.city)}.</p>
+        </article>
+        <article class="card plan-card cream">
+          <div class="plan-top">
+            <p class="eyebrow">El centro de la mesa</p>
+            <span class="pill">${ICON_CHECK}Por elegir</span>
+          </div>
+          <h3>Proteína por votación</h3>
+          <p>La proteína y el postre se deciden por votación grupal.</p>
+        </article>
+        <article class="card plan-card dark">
+          <p class="eyebrow">La lista</p>
+          <div class="big">${confirmed} de ${event.capacity}</div>
+          <div class="meter"><i style="width:${pct}%"></i></div>
+          <p>${pctText} % confirmado · ${available} cupos disponibles</p>
+          <a class="btn secondary" href="#/resultados">Ver la lista</a>
+        </article>
+      </div>
+    </section>
+
+    <section class="band">
+      <div>
+        <p class="eyebrow">¿Te sumas?</p>
+        <h2>Confirma y elige en un solo paso.</h2>
+        <p class="lead">La proteína y el postre se deciden por votación grupal y cada persona elige sus guarniciones.</p>
+        <p class="band-foot">Hasta el ${closesAt}</p>
+      </div>
+      <div class="band-action">
+        <button class="btn" data-open-confirm ${off}>Llenar mi ficha</button>
+        <span class="pill-ok">${available} lugares disponibles</span>
+      </div>
+    </section>`;
+  view.querySelectorAll('[data-open-confirm]').forEach((b) => b.addEventListener('click', openConfirm));
   startCountdown();
 }
 
@@ -303,10 +415,21 @@ async function renderFicha(rest) {
     const res = await api(`/api/guests/${alias}?k=${encodeURIComponent(token)}`);
     if (res.ok) {
       const { guest, closed } = res.data;
-      view.innerHTML = `<h2>Mi ficha</h2><p class="lead">${closed ? 'Las confirmaciones ya cerraron; solo puedes consultar tu ficha.' : 'Puedes cambiar tus elecciones hasta el cierre.'}</p>${formHtml(guest)}<div class="card"><b>Tu enlace personal</b><div class="link-box">${esc(fichaUrl(alias, token))}</div></div>`;
+      const link = fichaUrl(alias, token);
+      view.innerHTML = `<h2>Mi ficha</h2><p class="lead">${closed ? 'Las confirmaciones ya cerraron; solo puedes consultar tu ficha.' : 'Puedes cambiar tus elecciones hasta el cierre.'}</p>${formHtml(guest)}<div class="card"><b>Tu enlace personal</b><div class="link-box">${esc(link)}</div><div class="send-links" id="send-links">${sendLinksHtml(guest, link, closed)}</div></div>`;
       const form = $('#guest-form');
       if (closed) form.querySelectorAll('input,select,button').forEach((n) => (n.disabled = true));
-      else wireForm(view, { editing: true, token, onSaved: () => { $('#form-error').textContent = ''; $('#form-error').style.color = 'var(--ink)'; $('#form-error').textContent = 'Cambios guardados.'; } });
+      else wireForm(view, {
+        editing: true,
+        token,
+        // "sent" son los datos ya guardados: el botón de envío usa el canal y contacto actuales.
+        onSaved: (_, sent) => {
+          $('#form-error').textContent = '';
+          $('#form-error').style.color = 'var(--ink)';
+          $('#form-error').textContent = 'Cambios guardados.';
+          $('#send-links').innerHTML = sendLinksHtml(sent, link, closedNow());
+        },
+      });
       return;
     }
   }
@@ -359,6 +482,8 @@ async function render() {
   const name = { resultados: 'results', ficha: 'ficha', admin: 'admin' }[route] || 'home';
   document.querySelectorAll('nav a').forEach((a) => a.classList.toggle('active', a.dataset.route === name));
   window.scrollTo(0, 0);
+  currentView = name;
+  syncFloatConfirm();
   if (name === 'results') return renderResults();
   if (name === 'ficha') return renderFicha(rest.join('/'));
   if (name === 'admin') return renderAdmin();

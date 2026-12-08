@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isValidPhone, maskPhone, PHONE_ERROR, toLocalPhone } from '../public/phone.js';
+import { isValidPhone, maskPhone, PHONE_ERROR, toLocalPhone, toWhatsappNumber } from '../public/phone.js';
 import { normalizePhone } from '../src/validation.ts';
 
 test('máscara 3-3-4 solo con dígitos', () => {
@@ -40,6 +40,24 @@ test('validación: exactamente 10 dígitos que empiezan por 09', () => {
   assert.equal(isValidPhone('09965256271'), false);
   assert.equal(isValidPhone(''), false);
   assert.equal(isValidPhone(undefined), false);
+});
+
+test('wa.me: 09XXXXXXXX → 593 + 9 dígitos sin el 0', () => {
+  assert.equal(toWhatsappNumber('0996525627'), '593996525627');
+  assert.equal(toWhatsappNumber('099 652 5627'), '593996525627');
+});
+
+test('wa.me: +593 / 593 se normalizan antes de convertir', () => {
+  assert.equal(toWhatsappNumber('+593 99 652 5627'), '593996525627');
+  assert.equal(toWhatsappNumber('593996525627'), '593996525627');
+});
+
+test('wa.me: entrada inválida → null', () => {
+  assert.equal(toWhatsappNumber('0196525627'), null);
+  assert.equal(toWhatsappNumber('12345'), null);
+  assert.equal(toWhatsappNumber('+593'), null);
+  assert.equal(toWhatsappNumber(''), null);
+  assert.equal(toWhatsappNumber(undefined), null);
 });
 
 test('mensaje de error esperado', () => {
