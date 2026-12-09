@@ -20,9 +20,13 @@ interface GuestRow {
   salad: string;
   edit_token: string;
   invited_by: number | null;
+  paid_cents: number;
   created_at: string;
   updated_at: string;
 }
+
+// Tope razonable para un pago registrado por la administración: $10.000.
+const PAYMENT_MAX_CENTS = 1_000_000;
 
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -71,6 +75,24 @@ function publicGuest(g: GuestRow) {
   };
 }
 
+// Menú y precio de la proteína elegida; null si el id no existe en el catálogo.
+function menuFor(proteinId: string) {
+  const p = PROTEINS.find((x) => x.id === proteinId);
+  return p ? { name: p.menu, priceCents: p.price, proteinLabel: p.label } : null;
+}
+
+// Monto a pagar (precio de la proteína) y saldo: positivo = debe, negativo = a favor. Solo para administración.
+function billing(g: GuestRow) {
+  const dueCents = PROTEINS.find((p) => p.id === g.protein_vote)?.price ?? 0;
+  const dollars = (c: number) => `${Math.trunc(c / 100)}.${String(c % 100).padStart(2, '0')}`;
+  return {
+    dueCents,
+    dueDollars: dollars(dueCents),
+    paidCents: g.paid_cents,
+    balanceCents: dueCents - g.paid_cents,
+  };
+}
+
 async function getConfig(env: Env) {
   const confirmed = await count(env);
   return {
@@ -108,6 +130,8 @@ async function getResults(env: Env) {
     rices: tally('rice', RICES),
     salads: tally('salad', SALADS),
     winners: { protein: winners(proteins), dessert: winners(desserts) },
+    // Precio por menú (por persona): cada proteína es un menú del catálogo.
+    menus: PROTEINS.map((p) => ({ menu: p.menu, proteinLabel: p.label, priceCents: p.price })),
   };
 }
 
@@ -167,6 +191,18 @@ function csvCell(v: unknown): string {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
+// Registra el total pagado por una persona (centavos). Solo administración.
+async function setPayment(req: Request, env: Env, alias: string) {
+  const body = (await req.json().catch(() => null)) as { paidCents?: unknown } | null;
+  const paid = body?.paidCents;
+  if (typeof paid !== 'number' || !Number.isInteger(paid) || paid < 0 || paid > PAYMENT_MAX_CENTS) {
+    return json({ error: 'validation', errors: { paidCents: 'El monto debe estar entre $0,00 y $10.000,00.' } }, 400);
+  }
+  const res = await env.DB.prepare('UPDATE guests SET paid_cents = ?1 WHERE alias = ?2').bind(paid, alias).run();
+  if (!res.meta.changes) return json({ error: 'not_found' }, 404);
+  return json({ ok: true });
+}
+
 async function adminRoutes(req: Request, env: Env, url: URL) {
   if (!isAdmin(req, env)) return json({ error: 'unauthorized' }, 401);
   if (url.pathname === '/api/admin/guests' && req.method === 'GET') {
@@ -176,6 +212,7 @@ async function adminRoutes(req: Request, env: Env, url: URL) {
       // El token solo sale por este endpoint admin, para que la organizadora copie el enlace personal.
       guests: results.map((g) => ({
         ...publicGuest(g),
+        ...billing(g),
         token: g.edit_token,
         createdAt: g.created_at,
         invitedBy: g.invited_by == null ? null : aliasById.get(g.invited_by) ?? null,
@@ -194,6 +231,8 @@ async function adminRoutes(req: Request, env: Env, url: URL) {
       headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': 'attachment; filename="invitados.csv"' },
     });
   }
+  const pay = url.pathname.match(/^\/api\/admin\/guests\/([a-z0-9-]+)\/payment$/);
+  if (pay && req.method === 'PUT') return await setPayment(req, env, pay[1]);
   const del = url.pathname.match(/^\/api\/admin\/guests\/([a-z0-9-]+)$/);
   if (del && req.method === 'DELETE') {
     // Quien se borra puede haber invitado a otras personas: esas quedan sin invitador para no romper la clave foránea.
@@ -225,7 +264,8 @@ export default {
             .bind(g.id)
             .all<GuestRow>();
           const invitees = results.map((i) => ({ ...publicGuest(i), token: i.edit_token }));
-          return json({ guest: publicGuest(g), closed: isClosed(), invitees });
+          // menu: nombre, precio y proteína de la elección actual. Nunca datos de pagos.
+          return json({ guest: publicGuest(g), menu: menuFor(g.protein_vote), closed: isClosed(), invitees });
         }
         if (req.method === 'PUT') return await updateGuest(req, env, own[1], token);
       }

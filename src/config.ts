@@ -11,11 +11,17 @@ export const EVENT = {
   timezone: 'America/Guayaquil',
 };
 
-export const PROTEINS: Option[] = [
-  { id: 'lomo-res', label: 'Lomo de res', detail: 'Reducción de vino tinto' },
-  { id: 'pollo-cordon-bleu', label: 'Pollo cordon bleu', detail: 'Mozzarella, jamón y salsa de champiñones' },
-  { id: 'pechuga-pavo', label: 'Pechuga de pavo', detail: 'Salsa tradicional o de ciruelas' },
-  { id: 'rollo-cerdo', label: 'Rollo de cerdo', detail: 'Queso crema, nueces, tocino y arándanos' },
+// Cada proteína pertenece a un menú del catálogo; price es el precio por persona en centavos.
+export interface Protein extends Option {
+  menu: string;
+  price: number;
+}
+
+export const PROTEINS: Protein[] = [
+  { id: 'lomo-res', label: 'Lomo de res', detail: 'Reducción de vino tinto', menu: 'Menú 1 Navidad Tradicional', price: 1350 },
+  { id: 'pollo-cordon-bleu', label: 'Pollo cordon bleu', detail: 'Mozzarella, jamón y salsa de champiñones', menu: 'Menú 2 Delicia Gourmet', price: 1250 },
+  { id: 'pechuga-pavo', label: 'Pechuga de pavo', detail: 'Salsa tradicional o de ciruelas', menu: 'Menú 3 Sabor Navideño', price: 1350 },
+  { id: 'rollo-cerdo', label: 'Rollo de cerdo', detail: 'Queso crema, nueces, tocino y arándanos', menu: 'Menú 4 Especial de la Casa', price: 1350 },
 ];
 
 export const DESSERTS: Option[] = [

@@ -1,6 +1,7 @@
 import { isValidPhone, maskPhone, PHONE_ERROR, toLocalPhone, toWhatsappNumber } from './phone.js';
 import { aliasError, emailError, nameError, slugify } from './input-rules.js';
 import { buildGuestsCsv } from './admin-export.js';
+import { centsToInput, formatUsd, parseUsdToCents, saldoLabel } from './money.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -479,6 +480,15 @@ function bars(title, list, total) {
     <div class="meter"><i style="width:${total ? (o.votes / total) * 100 : 0}%"></i></div></div>`).join('')}</div>`;
 }
 
+// Tu menú (ficha): nombre, proteína y precio por persona. menu viene de la ficha; null si no hay elección válida.
+function menuHtml(menu) {
+  if (!menu) return '';
+  return `<div class="card"><b>Tu menú</b>
+    <p>${esc(menu.name)}</p>
+    <p>Proteína: ${esc(menu.proteinLabel)}</p>
+    <p>Precio por persona: <b>${esc(formatUsd(menu.priceCents))}</b></p></div>`;
+}
+
 async function renderResults() {
   const { data: r } = await api('/api/results');
   const names = (list) => {
@@ -497,7 +507,10 @@ async function renderResults() {
     ${bars('Votación de proteína', r.proteins, r.confirmed)}
     ${bars('Votación de postre', r.desserts, r.confirmed)}
     ${bars('Arroces elegidos', r.rices, r.confirmed)}
-    ${bars('Ensaladas elegidas', r.salads, r.confirmed)}`;
+    ${bars('Ensaladas elegidas', r.salads, r.confirmed)}
+    <div class="card"><h3>Precio por menú</h3>
+      ${r.menus.map((m) => `<p><b>${esc(m.menu)}</b> (${esc(m.proteinLabel)}): ${esc(formatUsd(m.priceCents))} por persona</p>`).join('')}
+      <small>Pedido mínimo: 10 personas</small></div>`;
 }
 
 async function renderFicha(rest) {
@@ -507,14 +520,15 @@ async function renderFicha(rest) {
   if (alias && token) {
     const res = await api(`/api/guests/${alias}?k=${encodeURIComponent(token)}`);
     if (res.ok) {
-      const { guest, closed, invitees } = res.data;
+      const { guest, closed, invitees, menu } = res.data;
       const link = fichaUrl(alias, token);
       view.innerHTML = `<h2>Mi ficha</h2><p class="lead">${closed ? 'Las confirmaciones ya cerraron; solo puedes consultar tu ficha.' : 'Puedes cambiar tus elecciones hasta el cierre.'}</p>${formHtml(guest)}<div class="card"><b>Tu enlace personal</b><div class="link-box">${esc(link)}</div><div class="send-links" id="send-links">${sendLinksHtml(guest, link, closed)}</div></div>
         <section class="invitees" aria-labelledby="invitees-title">
           <h3 id="invitees-title">Personas que agregaste</h3>
           <div class="actions"><button class="btn" id="add-guest"${closed ? ' disabled' : ''}>Agregar a alguien</button></div>
           ${invitees.length ? `<ul class="registrados">${invitees.map((p) => personHtml(p, closed)).join('')}</ul>` : '<p class="hint">Aún no has agregado a nadie.</p>'}
-        </section>`;
+        </section>
+        <div id="guest-menu">${menuHtml(menu)}</div>`;
       $('#add-guest').onclick = () => openInvite({ alias, token });
       wireCopy(view);
       const form = $('#guest-form');
@@ -523,11 +537,14 @@ async function renderFicha(rest) {
         editing: true,
         token,
         // "sent" son los datos ya guardados: el botón de envío usa el canal y contacto actuales.
-        onSaved: (_, sent) => {
+        onSaved: async (_, sent) => {
           $('#form-error').textContent = '';
           $('#form-error').style.color = 'var(--ink)';
           $('#form-error').textContent = 'Cambios guardados.';
           $('#send-links').innerHTML = sendLinksHtml(sent, link, closedNow());
+          // El precio depende de la proteína elegida: se vuelve a cargar la ficha para actualizar "Tu menú".
+          const fresh = await api(`/api/guests/${alias}?k=${encodeURIComponent(token)}`);
+          if (fresh.ok) $('#guest-menu').innerHTML = menuHtml(fresh.data.menu);
         },
       });
       return;
@@ -556,6 +573,9 @@ const ADMIN_COLS = [
   { key: 'arroz', label: 'Arroz' },
   { key: 'ensalada', label: 'Ensalada' },
   { key: 'invitado', label: 'Invitado por' },
+  { key: 'precio', label: 'Precio' },
+  { key: 'pagado', label: 'Pagado' },
+  { key: 'saldo', label: 'Saldo' },
 ];
 function readHiddenCols() {
   try {
@@ -631,6 +651,9 @@ async function renderAdmin() {
     arroz: name(config.rices, g.rice),
     ensalada: name(config.salads, g.salad),
     invitado: g.invitedBy ? (guests.find((x) => x.alias === g.invitedBy)?.fullName ?? g.invitedBy) : '—',
+    precio: formatUsd(g.dueCents),
+    pagado: formatUsd(g.paidCents),
+    saldo: saldoLabel(g.balanceCents),
   });
   // Mismos datos para ambas vistas: tabla y tarjetas usan estos campos (ya escapados para HTML).
   const fields = (g) => {
@@ -642,6 +665,7 @@ async function renderAdmin() {
       <button type="button" class="admin-kebab admin-menu-trigger" aria-label="Opciones de ${esc(g.fullName)}" title="Opciones de ${esc(g.fullName)}" aria-expanded="false">${ADMIN_KEBAB_SVG}</button>
       <div class="admin-menu-list" hidden>
         <button type="button" data-copy="${i}">Copiar enlace</button>
+        <button type="button" data-pay="${i}">Registrar pago</button>
         <button type="button" class="admin-danger" data-del="${esc(g.alias)}">Borrar</button>
       </div>
     </div>`;
@@ -693,7 +717,8 @@ async function renderAdmin() {
     </div>
     <div id="admin-msg" class="form-error" role="alert"></div>
     <div id="admin-list" class="admin-list"></div>
-    <div id="admin-link"></div>`;
+    <div id="admin-link"></div>
+    <div id="admin-payment"></div>`;
   $('#logout').onclick = () => { sessionStorage.removeItem('adminKey'); renderAdmin(); };
   // Descargar: CSV y PDF se arman en el cliente con los datos ya cargados y solo con las columnas visibles.
   const download = view.querySelector('.admin-download');
@@ -776,6 +801,31 @@ async function renderAdmin() {
       getSelection().addRange(range);
     }
   };
+  // Registrar pago: formulario bajo la lista. El monto escrito es el total pagado por la persona (no se suma).
+  const openPayment = (g) => {
+    const box = $('#admin-payment');
+    box.innerHTML = `<div class="card"><form id="payment-form" novalidate>
+        <p><b>${esc(g.fullName)}</b> · Precio: ${esc(formatUsd(g.dueCents))}</p>
+        <label for="payment-amount">Total pagado (USD)</label>
+        <input id="payment-amount" inputmode="decimal" autocomplete="off" value="${esc(centsToInput(g.paidCents))}">
+        <div class="form-error" id="payment-error" role="alert"></div>
+        <div class="actions"><button class="btn" type="submit">Guardar pago</button><button class="btn secondary" type="button" id="payment-cancel">Cancelar</button></div>
+      </form></div>`;
+    $('#payment-cancel').onclick = () => { box.innerHTML = ''; };
+    $('#payment-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const cents = parseUsdToCents($('#payment-amount').value);
+      if (cents === null) { $('#payment-error').textContent = 'Escribe un monto válido, por ejemplo 13,50 (máximo $10.000).'; return; }
+      const res = await api(`/api/admin/guests/${g.alias}/payment`, {
+        method: 'PUT',
+        headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ paidCents: cents }),
+      });
+      if (!res.ok) { $('#payment-error').textContent = 'No se pudo guardar el pago. Inténtalo de nuevo.'; return; }
+      renderAdmin();
+    };
+    $('#payment-amount').focus();
+  };
   const removeGuest = async (b) => {
     setAdminMenu(b.closest('.admin-menu'), false);
     const nombre = guests.find((x) => x.alias === b.dataset.del)?.fullName ?? b.dataset.del;
@@ -791,6 +841,10 @@ async function renderAdmin() {
     $('#admin-options-slot').innerHTML = mode === 'cards' ? optionsMenu('btn secondary admin-gear') : '';
     list.querySelectorAll('.admin-kebab').forEach(wireAdminTrigger);
     list.querySelectorAll('[data-copy]').forEach((b) => (b.onclick = () => copyLink(b)));
+    list.querySelectorAll('[data-pay]').forEach((b) => (b.onclick = () => {
+      setAdminMenu(b.closest('.admin-menu'), false);
+      openPayment(guests[+b.dataset.pay]);
+    }));
     list.querySelectorAll('[data-del]').forEach((b) => (b.onclick = () => removeGuest(b)));
     // Opciones: marcar casillas no cierra el menú; Recargar sí.
     view.querySelectorAll('.admin-options .admin-menu-trigger').forEach(wireAdminTrigger);

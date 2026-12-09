@@ -6,7 +6,7 @@ const TOKEN = 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6';
 const ROW = {
   id: 1, alias: 'ana-lopez', full_name: 'Ana López', channel: 'email', email: 'ana@mail.com',
   phone: null, protein_vote: 'lomo-res', dessert_vote: 'tiramisu', rice: 'pesto', salad: 'rusa',
-  edit_token: TOKEN, created_at: '2026-12-01T10:00:00Z', updated_at: '2026-12-01T10:00:00Z',
+  edit_token: TOKEN, paid_cents: 0, created_at: '2026-12-01T10:00:00Z', updated_at: '2026-12-01T10:00:00Z',
 };
 
 // D1 falsa: cualquier consulta devuelve la misma fila (o el conteo), salvo la de invitados de una persona (sin invitados).
