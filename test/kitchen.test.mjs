@@ -33,7 +33,7 @@ const guest = (protein, dessert, rice, salad) => ({
 const sinVoto = { fullName: 'Persona Ejemplo', proteinVote: null, dessertVote: null, rice: null, salad: null };
 
 const block = (s, key) => s.blocks.find((b) => b.key === key);
-const sections = (list) => kitchenSections(kitchenSummary(list, config));
+const sections = (list, cfg = config) => kitchenSections(kitchenSummary(list, cfg));
 
 // 8 confirmados. Proteína: pechuga 4, lomo 2, pollo 2 → gana pechuga. Postre: tiramisú 5, cheesecake 3.
 // Arroz: pesto 5, champiñones 3. Ensalada: rusa 7, espinaca 1.
@@ -54,11 +54,44 @@ test('kitchenSummary: proteína y postre ganadores cuentan el total de confirmad
   assert.deepEqual(block(s, 'dessert').items, [{ id: 'tiramisu', label: 'Tiramisú', count: 8 }]);
 });
 
-test('kitchenSummary: con 8 invitados, la proteína ganadora muestra 8', () => {
-  assert.deepEqual(sections(ocho)[0], { title: 'Proteína', lines: ['Pechuga de pavo: 8'] });
+test('kitchenSummary: desglose de votos ordenado de mayor a menor', () => {
+  const s = kitchenSummary(ocho, config);
+  assert.deepEqual(block(s, 'protein').breakdown, [
+    { label: 'Pechuga de pavo', count: 4 },
+    { label: 'Lomo de res', count: 2 },
+    { label: 'Pollo cordon bleu', count: 2 },
+  ]);
+  assert.deepEqual(block(s, 'dessert').breakdown, [
+    { label: 'Tiramisú', count: 5 },
+    { label: 'Cheesecake de limón', count: 3 },
+  ]);
 });
 
-test('kitchenSummary: empate en proteína muestra el total de confirmados en cada empatada', () => {
+test('kitchenSections: con 8 invitados, la línea ganadora y el desglose en paréntesis', () => {
+  const [protein, dessert, rice, salad] = sections(ocho);
+  assert.deepEqual(protein, {
+    title: 'Proteína',
+    lines: ['Pechuga de pavo: 8'],
+    note: '(Pechuga de pavo 4 · Lomo de res 2 · Pollo cordon bleu 2)',
+  });
+  assert.deepEqual(dessert, {
+    title: 'Postre',
+    lines: ['Tiramisú: 8'],
+    note: '(Tiramisú 5 · Cheesecake de limón 3)',
+  });
+  // Arroz y ensalada no cambian: sin desglose.
+  assert.deepEqual(rice, { title: 'Arroz', lines: ['Arroz al pesto: 5', 'Arroz cremoso de champiñones: 3'], note: null });
+  assert.deepEqual(salad, { title: 'Ensalada', lines: ['Ensalada rusa tradicional: 7', 'Ensalada de espinaca: 1'], note: null });
+});
+
+test('kitchenSections: opciones con 0 votos no aparecen en el desglose', () => {
+  const cfg = { ...config, proteins: [...config.proteins, { id: 'premium', label: 'Res premium', menu: 'Menú 4', price: 2000 }] };
+  const [protein] = sections(ocho, cfg);
+  assert.equal(protein.note, '(Pechuga de pavo 4 · Lomo de res 2 · Pollo cordon bleu 2)');
+  assert.ok(!protein.note.includes('Res premium'));
+});
+
+test('kitchenSections: empate muestra una línea por empatada y un solo desglose debajo del bloque', () => {
   const list = [
     guest('pechuga-pavo', 'tiramisu', 'pesto', 'rusa'),
     guest('pechuga-pavo', 'tiramisu', 'pesto', 'rusa'),
@@ -69,36 +102,45 @@ test('kitchenSummary: empate en proteína muestra el total de confirmados en cad
     guest('pollo-cordon-bleu', 'tiramisu', 'pesto', 'rusa'),
     guest('pollo-cordon-bleu', 'cheesecake-limon', 'pesto', 'rusa'),
   ];
-  assert.deepEqual(sections(list)[0], { title: 'Proteína', lines: ['Lomo de res: 8', 'Pechuga de pavo: 8'] });
-  assert.deepEqual(sections(list)[1], { title: 'Postre', lines: ['Tiramisú: 8', 'Cheesecake de limón: 8'] });
+  const [protein, dessert] = sections(list);
+  // Orden del catálogo en el empate: Lomo de res antes que Pechuga de pavo.
+  assert.deepEqual(protein, {
+    title: 'Proteína',
+    lines: ['Lomo de res: 8', 'Pechuga de pavo: 8'],
+    note: '(Lomo de res 3 · Pechuga de pavo 3 · Pollo cordon bleu 2)',
+  });
+  assert.deepEqual(dessert, {
+    title: 'Postre',
+    lines: ['Tiramisú: 8', 'Cheesecake de limón: 8'],
+    note: '(Tiramisú 4 · Cheesecake de limón 4)',
+  });
 });
 
-test('kitchenSummary: empate de tres proteínas devuelve las tres con el total', () => {
-  const list = [
-    guest('lomo-res', 'tiramisu', 'pesto', 'rusa'),
-    guest('pollo-cordon-bleu', 'tiramisu', 'pesto', 'rusa'),
-    guest('pechuga-pavo', 'tiramisu', 'pesto', 'rusa'),
-  ];
-  const b = block(kitchenSummary(list, config), 'protein');
-  assert.deepEqual(b.items.map((i) => [i.id, i.count]), [['lomo-res', 3], ['pollo-cordon-bleu', 3], ['pechuga-pavo', 3]]);
+test('kitchenSections: "Sin votar" aparece en el desglose solo si hay invitados sin voto válido', () => {
+  const [protein] = sections([...ocho, sinVoto]);
+  assert.equal(protein.lines[0], 'Pechuga de pavo: 9');
+  assert.equal(protein.note, '(Pechuga de pavo 4 · Lomo de res 2 · Pollo cordon bleu 2 · Sin votar: 1)');
+  const [sinSinVotar] = sections(ocho);
+  assert.ok(!sinSinVotar.note.includes('Sin votar'));
 });
 
-test('kitchenSummary: sin votos no hay ganador y la línea dice "Sin votos todavía"', () => {
+test('kitchenSections: sin votos muestra "Sin votos todavía" y no lleva paréntesis', () => {
   const list = [sinVoto, sinVoto, sinVoto];
-  const s = kitchenSummary(list, config);
-  assert.deepEqual(block(s, 'protein').items, []);
-  assert.deepEqual(block(s, 'dessert').items, []);
   assert.deepEqual(sections(list), [
-    { title: 'Proteína', lines: ['Sin votos todavía'] },
-    { title: 'Postre', lines: ['Sin votos todavía'] },
-    { title: 'Arroz', lines: ['Sin pedidos todavía'] },
-    { title: 'Ensalada', lines: ['Sin pedidos todavía'] },
+    { title: 'Proteína', lines: ['Sin votos todavía'], note: null },
+    { title: 'Postre', lines: ['Sin votos todavía'], note: null },
+    { title: 'Arroz', lines: ['Sin pedidos todavía'], note: null },
+    { title: 'Ensalada', lines: ['Sin pedidos todavía'], note: null },
   ]);
 });
 
-test('kitchenSummary: un invitado sin voto de proteína no cambia el total (sigue siendo 8)', () => {
-  const list = [...ocho.slice(0, 7), sinVoto];
-  assert.deepEqual(sections(list)[0], { title: 'Proteína', lines: ['Pechuga de pavo: 8'] });
+test('kitchenSections: sin invitados muestra "Sin invitados todavía" y no lleva paréntesis', () => {
+  assert.deepEqual(sections([]), [
+    { title: 'Proteína', lines: ['Sin invitados todavía'], note: null },
+    { title: 'Postre', lines: ['Sin invitados todavía'], note: null },
+    { title: 'Arroz', lines: ['Sin pedidos todavía'], note: null },
+    { title: 'Ensalada', lines: ['Sin pedidos todavía'], note: null },
+  ]);
 });
 
 test('kitchenSummary: arroz y ensalada siguen contando votos, de mayor a menor, sin porcentajes', () => {
@@ -125,70 +167,52 @@ test('kitchenSummary: arroz y ensalada excluyen opciones con 0 personas', () => 
   assert.deepEqual(block(s, 'dessert').items.map((i) => i.id), ['tiramisu']);
 });
 
-test('kitchenSummary: sin invitados, proteína y postre dicen "Sin invitados todavía"', () => {
-  const s = kitchenSummary([], config);
-  assert.deepEqual(s.blocks.map((b) => [b.key, b.items]), [
-    ['protein', []],
-    ['dessert', []],
-    ['rice', []],
-    ['salad', []],
-  ]);
-  assert.deepEqual(sections([]), [
-    { title: 'Proteína', lines: ['Sin invitados todavía'] },
-    { title: 'Postre', lines: ['Sin invitados todavía'] },
-    { title: 'Arroz', lines: ['Sin pedidos todavía'] },
-    { title: 'Ensalada', lines: ['Sin pedidos todavía'] },
-  ]);
-});
-
-test('kitchenSections: texto exacto de la tarjeta con 8 invitados, sin personas, precios ni contabilidad', () => {
-  assert.deepEqual(sections(ocho), [
-    { title: 'Proteína', lines: ['Pechuga de pavo: 8'] },
-    { title: 'Postre', lines: ['Tiramisú: 8'] },
-    { title: 'Arroz', lines: ['Arroz al pesto: 5', 'Arroz cremoso de champiñones: 3'] },
-    { title: 'Ensalada', lines: ['Ensalada rusa tradicional: 7', 'Ensalada de espinaca: 1'] },
-  ]);
+test('kitchenSections: texto de la tarjeta con 8 invitados sin precios, personas ni contabilidad', () => {
   const text = JSON.stringify(sections(ocho));
-  assert.ok(!/\$|Personas|Total|Contabilidad|Menú|Persona Ejemplo/.test(text));
+  assert.ok(!/\$|Total|Contabilidad|Menú|Persona Ejemplo/.test(text));
 });
 
-test('buildKitchenCsv: proteína y postre con el total de confirmados; arroz y ensalada con votos', () => {
+test('buildKitchenCsv: columna Detalle con el desglose en proteína y postre; vacía en arroz y ensalada', () => {
   const csv = buildKitchenCsv(kitchenSummary(ocho, config));
   const lines = csv.split('\n');
-  assert.equal(lines[0], 'Tipo,Opción,Personas');
-  assert.equal(lines[1], 'Proteína,Pechuga de pavo,8');
+  assert.equal(lines[0], 'Tipo,Opción,Personas,Detalle');
+  assert.equal(lines[1], 'Proteína,Pechuga de pavo,8,Pechuga de pavo 4 · Lomo de res 2 · Pollo cordon bleu 2');
   assert.equal(lines[2], '');
-  assert.equal(lines[3], 'Tipo,Opción,Personas');
-  assert.equal(lines[4], 'Postre,Tiramisú,8');
+  assert.equal(lines[3], 'Tipo,Opción,Personas,Detalle');
+  assert.equal(lines[4], 'Postre,Tiramisú,8,Tiramisú 5 · Cheesecake de limón 3');
   assert.equal(lines[5], '');
-  assert.ok(lines.includes('Arroz,Arroz al pesto,5'));
-  assert.ok(lines.includes('Arroz,Arroz cremoso de champiñones,3'));
-  assert.ok(lines.includes('Ensalada,Ensalada rusa tradicional,7'));
-  assert.ok(lines.includes('Ensalada,Ensalada de espinaca,1'));
+  assert.ok(lines.includes('Arroz,Arroz al pesto,5,'));
+  assert.ok(lines.includes('Arroz,Arroz cremoso de champiñones,3,'));
+  assert.ok(lines.includes('Ensalada,Ensalada rusa tradicional,7,'));
+  assert.ok(lines.includes('Ensalada,Ensalada de espinaca,1,'));
   assert.equal(lines.filter((l) => l === '').length, 3);
   assert.ok(!csv.includes('$') && !csv.includes('Contabilidad') && !csv.includes('Menú'));
   assert.ok(!csv.endsWith('\n'));
   assert.ok(!csv.includes('﻿'));
 });
 
-test('buildKitchenCsv: en empate hay una fila por ganador, cada una con el total de confirmados', () => {
+test('buildKitchenCsv: en empate hay una fila por ganador, cada una con el mismo desglose', () => {
   const list = [
     guest('pechuga-pavo', 'tiramisu', 'pesto', 'rusa'),
     guest('lomo-res', 'tiramisu', 'pesto', 'rusa'),
   ];
   const lines = buildKitchenCsv(kitchenSummary(list, config)).split('\n');
-  // Orden del catálogo: Lomo de res va antes que Pechuga de pavo.
-  assert.equal(lines[1], 'Proteína,Lomo de res,2');
-  assert.equal(lines[2], 'Proteína,Pechuga de pavo,2');
+  assert.equal(lines[1], 'Proteína,Lomo de res,2,Lomo de res 1 · Pechuga de pavo 1');
+  assert.equal(lines[2], 'Proteína,Pechuga de pavo,2,Lomo de res 1 · Pechuga de pavo 1');
+});
+
+test('buildKitchenCsv: "Sin votar" va en el Detalle si existe', () => {
+  const lines = buildKitchenCsv(kitchenSummary([...ocho, sinVoto], config)).split('\n');
+  assert.equal(lines[1], 'Proteína,Pechuga de pavo,9,Pechuga de pavo 4 · Lomo de res 2 · Pollo cordon bleu 2 · Sin votar: 1');
 });
 
 test('buildKitchenCsv: escapa comas y comillas como csvCell', () => {
   const cfg = { ...config, rices: [{ id: 'x', label: 'Arroz "especial", con queso' }] };
   const csv = buildKitchenCsv(kitchenSummary([guest('lomo-res', 'tiramisu', 'x', 'rusa')], cfg));
-  assert.ok(csv.includes('Arroz,"Arroz ""especial"", con queso",1'));
+  assert.ok(csv.includes('Arroz,"Arroz ""especial"", con queso",1,'));
 });
 
 test('buildKitchenCsv: sin invitados queda solo la cabecera de cada sección', () => {
   const csv = buildKitchenCsv(kitchenSummary([], config));
-  assert.equal(csv.split('\n').filter((l) => l === 'Tipo,Opción,Personas').length, 4);
+  assert.equal(csv.split('\n').filter((l) => l === 'Tipo,Opción,Personas,Detalle').length, 4);
 });

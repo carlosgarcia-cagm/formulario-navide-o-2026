@@ -629,7 +629,7 @@ addEventListener('resize', () => closeAdminMenus());
 // Resumen de cocina (tarjeta y PDF): mismas secciones de kitchenSections(), sin nombres de invitados. Todo pasa por esc().
 function kitchenHtml(s) {
   const sections = kitchenSections(s)
-    .map((sec) => `<h4>${esc(sec.title)}</h4><ul>${sec.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`)
+    .map((sec) => `<h4>${esc(sec.title)}</h4><ul>${sec.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>${sec.note ? `<p class="kitchen-note">${esc(sec.note)}</p>` : ''}`)
     .join('');
   return `<div class="kitchen-summary">${sections}</div>`;
 }
@@ -842,6 +842,7 @@ async function renderAdmin() {
   .kitchen-summary h4:first-child { margin-top: 0; }
   .kitchen-summary ul { margin: 0; padding-left: 16pt; }
   .kitchen-summary li { margin: 0 0 3pt; }
+  .kitchen-summary .kitchen-note { margin: -1pt 0 0 16pt; font-size: 9pt; color: #4a5a53; }
   @media screen { body { margin: 24px; } }
 </style></head><body>
 <h1>${esc(title)}</h1>
