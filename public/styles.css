@@ -410,6 +410,269 @@ dialog {
   box-shadow: 0 24px 60px rgba(10, 30, 24, .28);
 }
 dialog::backdrop { background: rgba(14, 34, 28, .55); }
+/* Comprobantes de transferencia: tabla/tarjetas (botón Pago), lista, subida, diálogo Pago y Mi ficha. */
+.admin-danger-btn { color: var(--accent); }
+/* Punto de "comprobante subido: revisar" sobre el botón ⋮ (no aparece por saldo). */
+.admin-kebab { position: relative; }
+.review-dot { position: absolute; top: 5px; right: 5px; width: .55rem; height: .55rem; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--white); }
+/* Zona de subida: un botón enfocable (clic, Enter o Espacio), arrastre con resaltado, vista previa y envío. */
+.proof-form { display: grid; gap: .75rem; width: 100%; max-width: none; margin-top: .5rem; }
+.proof-form label { margin-top: .25rem; }
+.proof-form input, .proof-form select, .proof-form .btn { min-height: 44px; font-size: 1rem; }
+.proof-zone { display: grid; gap: .5rem; }
+.proof-drop { display: grid; justify-items: center; gap: .3rem; min-height: 132px; padding: 1rem; text-align: center; cursor: pointer; border: 1.5px dashed var(--line-strong); border-radius: 12px; background: rgba(22, 55, 46, .03); color: var(--ink); }
+.proof-drop:hover, .proof-drop.is-over { border-color: var(--pine); background: rgba(22, 55, 46, .08); }
+.proof-drop:focus-visible { outline: 3px solid var(--pine); outline-offset: 3px; }
+.proof-drop[aria-busy="true"] { cursor: progress; }
+.proof-drop-icon { color: var(--pine); display: block; }
+.proof-drop-title { font-weight: 600; }
+.proof-drop .hint { margin: 0; }
+.proof-zone[data-state="error"] .proof-drop { border-color: var(--accent); }
+.proof-preview { display: flex; gap: .9rem; align-items: flex-start; flex-wrap: wrap; }
+.proof-preview img { width: 120px; max-width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line-strong); }
+.proof-preview-info { display: grid; gap: .5rem; flex: 1; min-width: 12rem; }
+.proof-preview-info p { margin: 0; }
+.proof-preview-actions { margin: 0; gap: .5rem; }
+.proof-preview-actions .btn { min-width: 44px; }
+.proof-message { margin: 0; }
+
+.proof-list { list-style: none; padding: 0; margin: .75rem 0 0; display: grid; gap: .75rem; }
+.proof-item { border: 1px solid var(--line); border-radius: 12px; padding: .8rem 1rem; background: #fff; }
+.proof-head { display: flex; justify-content: space-between; align-items: flex-start; gap: .5rem; }
+.proof-head h4 { margin: 0; font-size: 1rem; }
+.proof-head small { color: var(--text-2); }
+.proof-badge { font-size: .75rem; font-weight: 600; padding: .15rem .55rem; border-radius: 999px; white-space: nowrap; }
+.proof-badge.pending { background: #fbf0d2; color: #6b4f00; }
+.proof-badge.ok { background: #e3f1e8; color: #1f5b35; }
+.proof-item .proof-actions { margin: .6rem 0 0; }
+/* Fila de comprobante: miniatura (botón real) a la izquierda, datos y acciones a la derecha. */
+.proof-row { display: flex; gap: .85rem; align-items: flex-start; }
+.proof-body { flex: 1; min-width: 0; }
+.proof-thumb-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 90px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--paper);
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color .2s ease, box-shadow .2s ease;
+}
+.proof-thumb-btn:hover { border-color: var(--pine); }
+.proof-thumb-btn:focus-visible { outline: 3px solid var(--pine); outline-offset: 3px; }
+.proof-thumb-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+@media (max-width: 480px) {
+  .proof-row { gap: .6rem; }
+  .proof-thumb-btn { width: 64px; height: 80px; }
+}
+.notice { color: var(--pine); font-weight: 600; }
+.proof-badge.rejected { background: #f3dede; color: var(--accent); }
+
+/* Asignar a personas (dentro de "Ver comprobante"): lista de asignaciones y formulario. */
+.review-assign { display: grid; gap: .5rem; padding: .75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); }
+.review-assign h4 { margin: 0; font-family: var(--serif); font-weight: 500; font-size: 1.05rem; color: var(--pine); }
+.review-assign p { margin: 0; }
+.review-alloc-list { list-style: none; padding: 0; margin: 0; display: grid; gap: .4rem; }
+.review-alloc-list li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.review-alloc-list small { color: var(--text-2); }
+.review-alloc-list .btn { min-height: 44px; }
+#review-assign-form { display: grid; gap: .25rem; }
+#review-assign-form input, #review-assign-form select { margin-bottom: .25rem; }
+#review-assign-form .btn { min-height: 44px; }
+/* Visor de comprobantes: diálogo centrado, fondo cream, borde suave y sombra leve. */
+.img-viewer {
+  width: auto;
+  height: auto;
+  max-width: 92vw;
+  max-height: 88vh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--cream);
+  color: var(--ink);
+  box-shadow: 0 12px 32px rgba(14, 34, 28, .22);
+}
+.img-viewer::backdrop { background: rgba(14, 34, 28, .6); }
+.img-viewer[open] { animation: img-viewer-in .18s ease-out; }
+@keyframes img-viewer-in {
+  from { opacity: 0; transform: translateY(6px) scale(.98); }
+  to { opacity: 1; transform: none; }
+}
+.img-viewer-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .6rem .75rem .6rem 1rem; border-bottom: 1px solid var(--line); }
+.img-viewer-head h2 { font-size: 1.1rem; margin: 0; overflow-wrap: anywhere; }
+.img-viewer-stage { display: grid; place-items: center; gap: .5rem; padding: .75rem; min-height: 40vh; }
+.img-viewer-stage .form-error { margin: 0; }
+.img-viewer-img { display: block; width: auto; height: auto; max-width: calc(92vw - 1.5rem); max-height: calc(88vh - 9.5rem); object-fit: contain; border-radius: 6px; background: var(--white); }
+.img-viewer-img:not([src]) { display: none; }
+.img-viewer-nav { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .6rem .75rem; border-top: 1px solid var(--line); }
+.img-viewer-nav span { font-size: .9rem; color: var(--text-2); }
+@media (prefers-reduced-motion: reduce) {
+  .img-viewer[open] { animation: none; }
+}
+
+/* Diálogo de revisión de comprobantes (administración). Estilo común en el bloque "Diálogos" del final. */
+#review-body { padding: 20px 24px; }
+.review-grid { display: grid; gap: 1rem; }
+@media (min-width: 760px) {
+  .review-grid { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: start; }
+}
+.review-stage { display: grid; gap: .5rem; min-width: 0; }
+.review-nav { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.review-nav span { font-size: .9rem; color: var(--text-2); }
+.review-nav .btn { min-height: 44px; }
+.review-img { display: block; width: 100%; height: auto; max-height: 62vh; object-fit: contain; border-radius: 6px; background: var(--white); border: 1px solid var(--line); }
+.review-img:not([src]) { display: none; }
+.review-side { display: grid; gap: .75rem; min-width: 0; align-content: start; }
+.review-data { display: grid; grid-template-columns: auto 1fr; gap: .3rem .9rem; margin: 0; }
+.review-data dt { color: var(--text-2); }
+.review-data dd { margin: 0; overflow-wrap: anywhere; }
+.review-edit { display: grid; gap: .25rem; padding: .75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); }
+.review-edit input { margin-bottom: .25rem; }
+.review-actions { margin: 0; gap: .5rem; }
+.review-actions .btn { min-height: 44px; }
+
+/* Confirmación de borrado: diálogo pequeño, centrado, con la acción de error. */
+.act-confirm {
+  width: min(420px, 92vw);
+  max-width: 92vw;
+  height: auto;
+  margin: auto;
+  padding: 1.25rem 1.25rem 1.1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--cream);
+  color: var(--ink);
+  box-shadow: 0 12px 32px rgba(14, 34, 28, .22);
+}
+.act-confirm::backdrop { background: rgba(14, 34, 28, .6); }
+.act-confirm[open] { animation: img-viewer-in .18s ease-out; }
+.act-confirm h2 { font-size: 1.3rem; margin-bottom: .5rem; }
+.act-confirm p { margin: 0 0 .5rem; }
+.btn.danger { background: var(--accent); color: var(--white); border-color: var(--accent); }
+.btn.danger:hover { background: #742222; border-color: #742222; }
+.btn.danger:disabled { opacity: .6; cursor: progress; }
+@media (prefers-reduced-motion: reduce) {
+  .act-confirm[open], .review-dialog[open], .pay-assign-dialog[open] { animation: none; }
+}
+
+/* ---------- Diálogos: base común (.app-dialog) ----------
+   Cabecera 16/20 px, cuerpo 20/24 px, pie de acciones 16/20 px con botones separados 10 px.
+   Márgenes laterales de al menos 16 px en cualquier pantalla (también en móvil, donde no ocupan toda la pantalla). */
+.app-dialog {
+  width: min(640px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  height: auto;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--cream);
+  color: var(--ink);
+  box-shadow: 0 12px 32px rgba(14, 34, 28, .22);
+}
+.app-dialog::backdrop { background: rgba(14, 34, 28, .6); }
+.app-dialog[open] { animation: img-viewer-in .18s ease-out; }
+.app-dialog .dialog-head,
+.app-dialog .img-viewer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.app-dialog .dialog-head h2, .app-dialog .img-viewer-head h2 { margin: 0; font-size: 1.2rem; overflow-wrap: anywhere; }
+.app-dialog .icon-btn { flex: none; min-width: 44px; min-height: 44px; }
+/* Cuerpo alineado a la izquierda; pie con los botones a la derecha (Cancelar a la izquierda de la acción principal). */
+.dlg-body { display: grid; gap: 12px; padding: 20px 24px; text-align: left; }
+.dlg-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding: 16px 20px; border-top: 1px solid var(--line); }
+.dlg-foot .btn, .app-dialog .actions .btn { min-height: 44px; min-width: 44px; }
+.img-viewer { width: auto; max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); }
+.review-dialog { width: min(960px, calc(100vw - 32px)); }
+.act-confirm { width: min(420px, calc(100vw - 32px)); padding: 0; }
+.act-confirm .dlg-body h2 { font-size: 1.3rem; margin: 0; }
+.act-confirm .dlg-body p { margin: 0; }
+.img-viewer-stage { padding: 20px 24px; }
+.img-viewer-nav { padding: 16px 20px; }
+#pay-assign-body { padding: 0; }
+/* Móvil: el diálogo deja 16 px a cada lado; el contenido conserva 20 px laterales. */
+@media (max-width: 640px) {
+  .app-dialog { width: calc(100vw - 32px); max-width: calc(100vw - 32px); height: auto; margin: auto; border-radius: var(--radius); }
+  .app-dialog .dialog-head, .app-dialog .img-viewer-head { padding: 16px 20px; }
+  .dlg-body { padding: 20px; }
+  .dlg-foot { padding: 16px 20px; }
+  .img-viewer-stage { padding: 20px; }
+  .img-viewer-nav { padding: 16px 20px; }
+}
+
+/* Asignación y pago: formulario dentro del diálogo. */
+/* Diseño en una columna, compacto: la altura sigue al contenido (no se estira). */
+.pay-assign-dialog { width: min(560px, calc(100vw - 32px)); max-height: 90vh; }
+.pay-assign-form { display: block; }
+.pay-assign-col { gap: 0; }
+.pay-assign-summary { margin: 0 0 20px; }
+.pay-assign-history { list-style: none; padding: 0; margin: 0 0 20px; display: grid; gap: 6px; font-size: .95rem; }
+.pay-assign-fields { display: grid; gap: 16px; }
+.pa-field { display: grid; gap: 6px; min-width: 0; }
+/* Etiquetas de campo: misma tipografía y tamaño que el resto de la app (sans, 14 px, semibold). */
+.pa-field label, .pa-label { display: block; margin: 0; font-family: var(--sans); font-size: .875rem; font-weight: 600; color: var(--pine); }
+.pa-field input { margin: 0; }
+.pa-help { margin: 0; font-size: .875rem; }
+.pay-assign-foot { border-top: 0; padding-top: 0; }
+/* Mensaje de error vacío: no ocupa hueco (el global .form-error añade margen). */
+#pa-error:empty { display: none; }
+#pa-error { margin: 0; }
+/* Zona de comprobante más baja dentro del diálogo compacto. */
+.pay-assign-dialog .proof-drop { min-height: 96px; padding: .6rem .75rem; gap: .2rem; }
+.pay-assign-dialog .proof-drop-icon svg { width: 22px; height: 22px; }
+.pay-assign-dialog .proof-drop .hint { font-size: .875rem; }
+.pay-assign-split h4 { margin: 0 0 4px; font-family: var(--sans); font-weight: 600; font-size: .875rem; color: var(--pine); }
+.pay-assign-split { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); }
+.pay-assign-split p { margin: 0; }
+.pa-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 8rem) auto; gap: 10px; align-items: end; }
+.pa-row > div { display: grid; gap: 4px; min-width: 0; }
+.pa-row select, .pa-row input { margin: 0; }
+.pa-row label { margin: 0; font-family: var(--sans); font-size: .875rem; font-weight: 600; color: var(--pine); }
+.pa-row .btn { min-height: 44px; }
+@media (max-width: 640px) {
+  .pa-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .pa-row .btn { grid-column: 1 / -1; justify-self: start; }
+}
+.proof-form--bare { margin-top: 4px; }
+#pay-assign-body .form-error { margin: 0; }
+.my-proofs { margin: 2rem 0 0; }
+.my-proofs h3 { margin-bottom: .25rem; }
+
+/* Mi ficha compacta: solo dentro de la vista de ficha (main#view.ficha-view). Textos y comportamiento no cambian. */
+/* Antes: main padding 2.5rem top; .lead margin .25rem 0 1.25rem; .card margin 1.25rem 0, padding 23px; .actions margin 1.5rem 0;
+   .registrado padding .9rem 0; label margin 1rem top / 14px; .form-error margin 1rem top; .my-proofs margin 2rem top; h3 margin-bottom .5rem. */
+main.ficha-view { padding-top: 1.75rem; }
+.ficha-view .lead { margin: .2rem 0 .75rem; }
+.ficha-view .card { margin: .75rem 0; padding: 16px 18px; }
+.ficha-view .actions { margin: .9rem 0; gap: .6rem; }
+.ficha-view .registrados { margin-top: .3rem; }
+.ficha-view .registrado { padding: .6rem 0; }
+.ficha-view .registrado .actions { margin: .5rem 0 0; }
+.ficha-view .send-links { margin-top: .6rem; }
+.ficha-view .hint { margin-bottom: .35rem; }
+.ficha-view h3 { margin-bottom: .35rem; }
+.ficha-view label { margin: .7rem 0 .3rem; font-size: 1rem; }
+.ficha-view .form-error { margin: .5rem 0 0; }
+.ficha-view fieldset { margin-top: 1rem; padding: 1rem 1.1rem 1.1rem; }
+.ficha-view .my-proofs { margin-top: 1.25rem; }
+.ficha-view .my-proofs .proof-form { gap: .5rem; }
+.ficha-view .proof-drop { min-height: 104px; padding: .75rem; }
+.ficha-view .proof-list { gap: .5rem; margin-top: .5rem; }
+.ficha-view .proof-item { padding: .6rem .75rem; }
+.ficha-view .proof-item .proof-actions { margin-top: .4rem; }
+
 .dialog-head {
   position: sticky;
   top: 0;

@@ -1,5 +1,7 @@
 import { CHANNELS, DESSERTS, EVENT, PROTEINS, RICES, SALADS, type Option } from './config.ts';
 import { parseGuest, type GuestInput } from './validation.ts';
+import { json } from './http.ts';
+import { adminProofRoute, allocationTotals, guestProofRoute } from './proofs.ts';
 
 interface Env {
   ASSETS: Fetcher;
@@ -27,12 +29,6 @@ interface GuestRow {
 
 // Tope razonable para un pago registrado por la administración: $10.000.
 const PAYMENT_MAX_CENTS = 1_000_000;
-
-const json = (data: unknown, status = 200) =>
-  new Response(JSON.stringify(data), {
-    status,
-    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
-  });
 
 const isClosed = () => Date.now() >= new Date(EVENT.closesAt).getTime();
 
@@ -82,14 +78,19 @@ function menuFor(proteinId: string) {
 }
 
 // Monto a pagar (precio de la proteína) y saldo: positivo = debe, negativo = a favor. Solo para administración.
-function billing(g: GuestRow) {
+// Total pagado = pago manual (paid_cents) + asignaciones de comprobantes confirmados. Las pendientes no cuentan.
+function billing(g: GuestRow, totals: { confirmed: number; pending: number }) {
   const dueCents = PROTEINS.find((p) => p.id === g.protein_vote)?.price ?? 0;
   const dollars = (c: number) => `${Math.trunc(c / 100)}.${String(c % 100).padStart(2, '0')}`;
+  const paidCents = g.paid_cents + totals.confirmed;
   return {
     dueCents,
     dueDollars: dollars(dueCents),
-    paidCents: g.paid_cents,
-    balanceCents: dueCents - g.paid_cents,
+    manualPaidCents: g.paid_cents,
+    allocatedCents: totals.confirmed,
+    pendingCents: totals.pending,
+    paidCents,
+    balanceCents: dueCents - paidCents,
   };
 }
 
@@ -208,11 +209,13 @@ async function adminRoutes(req: Request, env: Env, url: URL) {
   if (url.pathname === '/api/admin/guests' && req.method === 'GET') {
     const { results } = await env.DB.prepare('SELECT * FROM guests ORDER BY created_at').all<GuestRow>();
     const aliasById = new Map(results.map((g) => [g.id, g.alias]));
+    const totals = await allocationTotals(env.DB);
+    const none = { confirmed: 0, pending: 0 };
     return json({
       // El token solo sale por este endpoint admin, para que la organizadora copie el enlace personal.
       guests: results.map((g) => ({
         ...publicGuest(g),
-        ...billing(g),
+        ...billing(g, totals.get(g.id) ?? none),
         token: g.edit_token,
         createdAt: g.created_at,
         invitedBy: g.invited_by == null ? null : aliasById.get(g.invited_by) ?? null,
@@ -236,11 +239,15 @@ async function adminRoutes(req: Request, env: Env, url: URL) {
   const del = url.pathname.match(/^\/api\/admin\/guests\/([a-z0-9-]+)$/);
   if (del && req.method === 'DELETE') {
     // Quien se borra puede haber invitado a otras personas: esas quedan sin invitador para no romper la clave foránea.
+    // Sus asignaciones se borran en cascada; sus comprobantes subidos quedan con uploaded_by NULL.
     await env.DB.batch([
       env.DB.prepare('UPDATE guests SET invited_by = NULL WHERE invited_by = (SELECT id FROM guests WHERE alias = ?1)').bind(del[1]),
       env.DB.prepare('DELETE FROM guests WHERE alias = ?1').bind(del[1]),
     ]);
     return json({ ok: true });
+  }
+  if (url.pathname.startsWith('/api/admin/payment-')) {
+    return (await adminProofRoute(req, env.DB, url)) ?? json({ error: 'not_found' }, 404);
   }
   return json({ error: 'not_found' }, 404);
 }
@@ -253,6 +260,13 @@ export default {
       if (url.pathname === '/api/config' && req.method === 'GET') return json(await getConfig(env));
       if (url.pathname === '/api/results' && req.method === 'GET') return json(await getResults(env));
       if (url.pathname === '/api/guests' && req.method === 'POST') return await createGuest(req, env, url);
+      // Comprobantes del invitado: mismo enlace personal (alias + k). Nunca ve comprobantes ajenos.
+      const mine = url.pathname.match(/^\/api\/guests\/([a-z0-9-]+)\/payment-proofs(\/.*)?$/);
+      if (mine) {
+        const g = await loadOwnGuest(mine[1], url.searchParams.get('k'), env);
+        if (!g) return json({ error: 'not_found' }, 404);
+        return (await guestProofRoute(req, env.DB, url, g, mine[2] ?? '')) ?? json({ error: 'not_found' }, 404);
+      }
       const own = url.pathname.match(/^\/api\/guests\/([a-z0-9-]+)$/);
       if (own) {
         const token = url.searchParams.get('k');

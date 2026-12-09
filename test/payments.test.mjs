@@ -29,6 +29,8 @@ const makeEnv = () => {
           if (/WHERE invited_by = \?1/.test(sql)) return { results: rows.filter((r) => r.invited_by === args[0]) };
           if (/^\s*SELECT \* FROM guests/.test(sql)) return { results: rows.slice() };
           if (/^\s*SELECT full_name, protein_vote/.test(sql)) return { results: rows.slice() };
+          // Totales de comprobantes: este archivo no crea comprobantes, así que no hay asignaciones.
+          if (/FROM payment_allocations/.test(sql)) return { results: [] };
           throw new Error(`consulta no soportada: ${sql}`);
         },
         run: async () => {
