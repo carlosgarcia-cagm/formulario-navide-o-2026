@@ -1,6 +1,8 @@
 import { isValidPhone, maskPhone, PHONE_ERROR, toLocalPhone, toWhatsappNumber } from './phone.js';
 import { aliasError, emailError, nameError, slugify } from './input-rules.js';
-import { buildGuestsCsv } from './admin-export.js';
+import { buildGuestsCsv, printColWidths, printNoWrap } from './admin-export.js';
+import { buildKitchenCsv, kitchenSections, kitchenSummary } from './kitchen.js';
+import { winnerLine } from './winners.js';
 import { centsToInput, formatUsd, parseUsdToCents, saldoLabel } from './money.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -624,6 +626,14 @@ document.addEventListener('keydown', (e) => {
 addEventListener('scroll', () => closeAdminMenus(), true);
 addEventListener('resize', () => closeAdminMenus());
 
+// Resumen de cocina (tarjeta y PDF): mismas secciones de kitchenSections(), sin nombres de invitados. Todo pasa por esc().
+function kitchenHtml(s) {
+  const sections = kitchenSections(s)
+    .map((sec) => `<h4>${esc(sec.title)}</h4><ul>${sec.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`)
+    .join('');
+  return `<div class="kitchen-summary">${sections}</div>`;
+}
+
 async function renderAdmin() {
   const key = sessionStorage.getItem('adminKey');
   const login = (msg = '') => {
@@ -693,8 +703,23 @@ async function renderAdmin() {
     <div class="admin-guest-head"><div><h3>${esc(g.fullName)}</h3><small>${esc(g.alias)}</small></div>${menu(i, g)}</div>
     <dl>${fields(g).map(([label, v]) => `<dt>${label}</dt><dd>${v}</dd>`).join('')}</dl>
   </article>`).join('')}</div>`;
+  // Ganador de cada votación con la regla de Resultados (todos los empatados; "(empate)"; sin votos). Se calcula sobre los invitados de esta lista.
+  // winnerLine ya aplica la regla; aquí solo se escapa y se marca el empate. Lo usan el resumen de la vista y el PDF.
+  const winnerText = (options, votes) => {
+    const w = winnerLine(options, votes);
+    if (!w) return '<i>Sin votos todavía</i>';
+    return `<b>${esc(w.label)}</b>${w.tie ? ' (empate)' : ''}`;
+  };
+  const winnersLineHtml = () => `Proteína ganadora: ${winnerText(config.proteins, guests.map((g) => g.proteinVote))} · Postre ganador: ${winnerText(config.desserts, guests.map((g) => g.dessertVote))}`;
+  const winnersHtml = `<div class="card admin-winners"><p>${winnersLineHtml()}</p></div>`;
+  const kitchenCardHtml = `<div class="card admin-kitchen">
+      <div class="admin-kitchen-head"><h3>Resumen de cocina</h3><button type="button" class="btn secondary" id="export-kitchen-pdf">Exportar PDF</button></div>
+      ${kitchenHtml(kitchenSummary(guests, config))}
+    </div>`;
   view.innerHTML = `<div class="admin-head"><h2>Administración</h2><button class="btn secondary admin-logout" id="logout">Salir</button></div>
     <p>${confirmadosLabel(guests.length)}</p>
+    ${winnersHtml}
+    ${kitchenCardHtml}
     <div class="actions admin-actions-bar">
       <div class="admin-menu admin-download">
         <button type="button" class="btn secondary admin-menu-trigger" aria-expanded="false">
@@ -703,6 +728,7 @@ async function renderAdmin() {
         <div class="admin-menu-list" hidden>
           <button type="button" id="download-csv">CSV</button>
           <button type="button" id="download-pdf">PDF</button>
+          <button type="button" id="download-kitchen-csv">Resumen de cocina (CSV)</button>
         </div>
       </div>
       <div class="admin-view-toggle" role="group" aria-label="Forma de mostrar la lista">
@@ -724,18 +750,23 @@ async function renderAdmin() {
   const download = view.querySelector('.admin-download');
   wireAdminTrigger(download.querySelector('.admin-menu-trigger'));
   // CSV: sin tokens ni enlaces; los valores salen de values(), que solo tiene campos de la tabla.
-  const exportCsv = () => {
-    const csv = buildGuestsCsv(visibleCols(), guests.map(values));
+  const saveCsv = (csv, filename) => {
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'invitados.csv';
+    a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 0);
   };
+  const exportCsv = () => saveCsv(buildGuestsCsv(visibleCols(), guests.map(values)), 'invitados.csv');
   $('#download-csv').onclick = () => {
     setAdminMenu(download, false);
     exportCsv();
+  };
+  // Resumen de cocina en CSV: mismos conteos y totales que la pantalla (kitchenSummary).
+  $('#download-kitchen-csv').onclick = () => {
+    setAdminMenu(download, false);
+    saveCsv(buildKitchenCsv(kitchenSummary(guests, config)), 'resumen-cocina.csv');
   };
   // PDF: el servidor no lo genera. Se abre una hoja de impresión limpia con los datos ya cargados y se llama a print();
   // el usuario elige "Guardar como PDF". Todo valor pasa por esc(); sin tokens ni enlaces.
@@ -748,32 +779,41 @@ async function renderAdmin() {
     w.opener = null;
     const title = 'Cena Navideña entre Amigos — Invitados';
     const cols = visibleCols();
+    // Anchos mínimos por columna (ver printColWidths) y no partir montos ni contacto (printNoWrap).
+    const colgroup = printColWidths(cols).map((mm) => `<col style="width:${mm}mm">`).join('');
     const rows = guests.map((g) => {
       const v = values(g);
-      return `<tr>${cols.map((c) => `<td>${esc(v[c.key])}</td>`).join('')}</tr>`;
+      return `<tr>${cols.map((c) => `<td${printNoWrap(c.key) ? ' class="nw"' : ''}>${esc(v[c.key])}</td>`).join('')}</tr>`;
     }).join('');
     w.document.open();
+    // El CSS vive solo en esta hoja de impresión; no toca la app.
     w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(title)}</title>
 <style>
   @page { size: A4 landscape; margin: 12mm; }
   body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1d2e27; font-size: 10pt; }
   h1 { font-size: 16pt; margin: 0 0 4pt; }
   .meta { margin: 0 0 12pt; color: #4a5a53; }
-  table { width: 100%; border-collapse: collapse; }
+  table { width: 100%; border-collapse: collapse; table-layout: auto; }
   thead { display: table-header-group; }
-  tr { break-inside: avoid; }
-  th, td { text-align: left; vertical-align: top; padding: 5pt 6pt; border-bottom: .5pt solid #bfc8c2; overflow-wrap: anywhere; }
-  th { font-size: 8.5pt; text-transform: uppercase; letter-spacing: .5pt; background: #eef1ec; border-bottom: 1pt solid #1d2e27; }
+  tbody { display: table-row-group; }
+  tr { break-inside: avoid; page-break-inside: avoid; }
+  th, td { text-align: left; vertical-align: top; padding: 5pt 6pt; border-bottom: .5pt solid #bfc8c2; overflow-wrap: break-word; }
+  th { font-size: 8.5pt; text-transform: uppercase; letter-spacing: .5pt; background: #eef1ec; border-bottom: 1pt solid #1d2e27; white-space: nowrap; }
+  td.nw { white-space: nowrap; }
   td small { color: #4a5a53; }
   .empty { color: #4a5a53; font-style: italic; }
+  .winners { margin: 14pt 0 0; padding-top: 8pt; border-top: 1pt solid #1d2e27; break-inside: avoid; }
+  .winners p { margin: 0; }
   @media screen { body { margin: 24px; } }
 </style></head><body>
 <h1>${esc(title)}</h1>
 <p class="meta">Generado el ${esc(fmtDate(new Date().toISOString()))} · ${esc(confirmadosLabel(guests.length))}</p>
 <table>
+<colgroup>${colgroup}</colgroup>
 <thead><tr>${cols.map((c) => `<th scope="col">${esc(c.label)}</th>`).join('')}</tr></thead>
 <tbody>${rows || `<tr><td class="empty" colspan="${cols.length}">Aún no hay invitados.</td></tr>`}</tbody>
 </table>
+<div class="winners"><p>${winnersLineHtml()}</p></div>
 </body></html>`);
     w.document.close();
     // Se imprime cuando la hoja termina de cargar, para que la tabla ya esté pintada.
@@ -783,6 +823,36 @@ async function renderAdmin() {
     setAdminMenu(download, false);
     exportPdf();
   };
+  // Resumen de cocina en PDF: hoja A4 vertical, mismas líneas que la tarjeta (sin nombres). Mismo gesto de usuario que exportPdf.
+  const exportKitchenPdf = () => {
+    const msg = $('#admin-msg');
+    msg.textContent = '';
+    const w = window.open('', '_blank');
+    if (!w) { msg.textContent = 'El navegador bloqueó la ventana para generar el PDF. Permite las ventanas emergentes de este sitio e inténtalo de nuevo.'; return; }
+    w.opener = null;
+    const title = 'Resumen de cocina — Cena Navideña entre Amigos';
+    w.document.open();
+    w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(title)}</title>
+<style>
+  @page { size: A4 portrait; margin: 14mm; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1d2e27; font-size: 11pt; }
+  h1 { font-size: 16pt; margin: 0 0 4pt; }
+  .meta { margin: 0 0 14pt; color: #4a5a53; }
+  .kitchen-summary h4 { font-size: 12pt; margin: 12pt 0 4pt; padding-bottom: 3pt; border-bottom: 1pt solid #1d2e27; }
+  .kitchen-summary h4:first-child { margin-top: 0; }
+  .kitchen-summary ul { margin: 0; padding-left: 16pt; }
+  .kitchen-summary li { margin: 0 0 3pt; }
+  @media screen { body { margin: 24px; } }
+</style></head><body>
+<h1>${esc(title)}</h1>
+<p class="meta">Generado el ${esc(fmtDate(new Date().toISOString()))}</p>
+${kitchenHtml(kitchenSummary(guests, config))}
+</body></html>`);
+    w.document.close();
+    // Se imprime cuando la hoja termina de cargar.
+    w.onload = () => { w.focus(); w.print(); };
+  };
+  $('#export-kitchen-pdf').onclick = () => exportKitchenPdf();
   // Enlace personal del invitado (token solo disponible para la administración). Si el portapapeles no está, se muestra seleccionable.
   const copyLink = async (b) => {
     const g = guests[+b.dataset.copy];
