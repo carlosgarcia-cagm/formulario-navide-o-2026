@@ -487,10 +487,31 @@ function bars(title, list, total) {
 // Tu menú (ficha): nombre, proteína y precio por persona. menu viene de la ficha; null si no hay elección válida.
 function menuHtml(menu) {
   if (!menu) return '';
-  return `<div class="card"><b>Tu menú</b>
-    <p>${esc(menu.name)}</p>
-    <p>Proteína: ${esc(menu.proteinLabel)}</p>
-    <p>Precio por persona: <b>${esc(formatUsd(menu.priceCents))}</b></p></div>`;
+  return `<section class="card" aria-labelledby="menu-title"><h3 id="menu-title">Tu menú</h3>
+    <dl class="ficha-dl">
+      <dt>Menú</dt><dd>${esc(menu.name)}</dd>
+      <dt>Proteína</dt><dd>${esc(menu.proteinLabel)}</dd>
+      <dt>Precio por persona</dt><dd><b>${esc(formatUsd(menu.priceCents))}</b></dd>
+    </dl></section>`;
+}
+
+// Fila de una persona agregada, solo en Mi ficha: nombre, alias y estado a la izquierda; acciones a la derecha.
+function fichaPersonHtml(p, closed) {
+  const link = fichaUrl(p.alias, p.token);
+  const contact = p.channel === 'email' ? p.email : p.phone;
+  return `
+    <li class="registrado ficha-person">
+      <div class="ficha-person-main">
+        <div><b>${esc(p.fullName)}</b> <small>${esc(p.alias)}</small></div>
+        <div class="hint">${esc(chLabel(p.channel))}: ${esc(contact)}</div>
+        <span class="ficha-status">Confirmada</span>
+      </div>
+      <div class="ficha-person-actions">
+        <button class="btn secondary" data-copy-link="${esc(link)}">Copiar enlace</button>
+        <div class="send-links">${sendLinksHtml(p, link, closed)}</div>
+      </div>
+      <div class="link-box">${esc(link)}</div>
+    </li>`;
 }
 
 async function renderResults() {
@@ -528,17 +549,38 @@ async function renderFicha(rest) {
     if (res.ok) {
       const { guest, closed, invitees, menu } = res.data;
       const link = fichaUrl(alias, token);
-      view.innerHTML = `<h2>Mi ficha</h2><p class="lead">${closed ? 'Las confirmaciones ya cerraron; solo puedes consultar tu ficha.' : 'Puedes cambiar tus elecciones hasta el cierre.'}</p>${formHtml(guest)}<div class="card"><b>Tu enlace personal</b><div class="link-box">${esc(link)}</div><div class="send-links" id="send-links">${sendLinksHtml(guest, link, closed)}</div></div>
-        <section class="invitees" aria-labelledby="invitees-title">
-          <h3 id="invitees-title">Personas que agregaste</h3>
-          <div class="actions"><button class="btn" id="add-guest"${closed ? ' disabled' : ''}>Agregar a alguien</button></div>
-          ${invitees.length ? `<ul class="registrados">${invitees.map((p) => personHtml(p, closed)).join('')}</ul>` : '<p class="hint">Aún no has agregado a nadie.</p>'}
+      // Fecha de cierre en hora de Guayaquil (p. ej., "10 dic, 18:00").
+      const closeText = new Intl.DateTimeFormat('es-EC', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/Guayaquil' }).format(new Date(config.event.closesAt));
+      const status = closed ? 'Las confirmaciones cerraron; solo puedes consultar tu ficha.' : `Puedes cambiar tus elecciones hasta el cierre (${closeText}).`;
+      view.innerHTML = `
+        <header class="ficha-head">
+          <h2>Mi ficha</h2>
+          <p class="ficha-identity"><b>${esc(guest.fullName)}</b> <small>${esc(alias)}</small></p>
+          <p class="lead">${esc(status)}</p>
+        </header>
+        <div id="guest-menu">${menuHtml(menu)}</div>
+        <section class="card" aria-labelledby="data-title">
+          <h3 id="data-title">Tus datos y elecciones</h3>
+          ${formHtml(guest)}
         </section>
-        <section class="my-proofs" id="my-proofs" aria-label="Mis comprobantes de pago"></section>
-        <div id="guest-menu">${menuHtml(menu)}</div>`;
+        <section class="card" aria-labelledby="link-title">
+          <h3 id="link-title">Tu enlace personal</h3>
+          <div class="link-box" tabindex="0" aria-label="Tu enlace personal, solo lectura">${esc(link)}</div>
+          <div class="ficha-row-actions"><button class="btn" data-copy-link="${esc(link)}">Copiar enlace</button></div>
+          <div class="send-links" id="send-links">${sendLinksHtml(guest, link, closed)}</div>
+        </section>
+        <section class="card" aria-labelledby="invitees-title">
+          <h3 id="invitees-title">Personas que agregaste (${invitees.length})</h3>
+          ${invitees.length ? `<ul class="registrados">${invitees.map((p) => fichaPersonHtml(p, closed)).join('')}</ul>` : '<p class="hint">Aún no has agregado a nadie.</p>'}
+          <div class="actions"><button class="btn" id="add-guest"${closed ? ' disabled' : ''}>+ Agregar a alguien</button></div>
+          ${closed ? '<p class="hint">Las confirmaciones cerraron; ya no se pueden agregar personas.</p>' : ''}
+        </section>
+        <section class="card my-proofs" id="my-proofs" aria-labelledby="my-proofs-title"></section>`;
       $('#add-guest').onclick = () => openInvite({ alias, token });
       wireCopy(view);
       const form = $('#guest-form');
+      // Después del cierre no hay botón de guardar: los campos quedan deshabilitados.
+      if (closed) form.querySelector('.actions')?.remove();
       if (closed) form.querySelectorAll('input,select,button').forEach((n) => (n.disabled = true));
       else wireForm(view, {
         editing: true,
@@ -1499,12 +1541,13 @@ async function loadMyProofs(alias, token) {
       </div>
     </div>
   </li>`;
-  box.innerHTML = `<h3 id="my-proofs-title">Mis comprobantes de pago</h3>
+  const used = PROOF_MAX_UPLOADS - uploadsLeft;
+  box.innerHTML = `<h3 id="my-proofs-title">Mis comprobantes de pago (${used} de ${PROOF_MAX_UPLOADS})</h3>
     ${takeProofFlash()}
     <p class="hint">Sube una captura de tu transferencia. La administración revisa el monto y la fecha, y lo confirma.</p>
-    ${uploadsLeft > 0 ? `<div class="proof-upload-box">${proofUploadHtml('mine')}</div>` : `<p class="hint">Ya tienes ${PROOF_MAX_UPLOADS} comprobantes en revisión o confirmados.</p>`}
     <p class="form-error" data-list-error role="alert"></p>
-    <ul class="proof-list">${proofs.map(item).join('') || '<li class="hint">Aún no has subido comprobantes.</li>'}</ul>`;
+    <ul class="proof-list">${proofs.map(item).join('') || '<li class="hint">Aún no has subido comprobantes.</li>'}</ul>
+    ${uploadsLeft > 0 ? `<div class="proof-upload-box">${proofUploadHtml('mine')}</div>` : `<p class="hint">Ya tienes ${PROOF_MAX_UPLOADS} comprobantes en revisión o confirmados.</p>`}`;
   wireProofUpload(box.querySelector('#mine-form'), 'mine', {
     onSubmit: async ({ image }) => {
       const r = await uploadProofRequest(`/api/guests/${alias}/payment-proofs`, {}, image, { k: token });
