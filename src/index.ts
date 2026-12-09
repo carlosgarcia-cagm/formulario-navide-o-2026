@@ -1,4 +1,4 @@
-import { CHANNELS, DESSERTS, EVENT, PROTEINS, RICES, SALADS } from './config.ts';
+import { CHANNELS, DESSERTS, EVENT, PROTEINS, RICES, SALADS, type Option } from './config.ts';
 import { parseGuest, type GuestInput } from './validation.ts';
 
 interface Env {
@@ -89,13 +89,17 @@ async function getResults(env: Env) {
   const { results } = await env.DB.prepare(
     'SELECT full_name, protein_vote, dessert_vote, rice, salad FROM guests ORDER BY created_at',
   ).all<Pick<GuestRow, 'full_name' | 'protein_vote' | 'dessert_vote' | 'rice' | 'salad'>>();
-  const tally = (key: 'protein_vote' | 'dessert_vote' | 'rice' | 'salad', options: { id: string; label: string }[]) =>
+  const tally = (key: 'protein_vote' | 'dessert_vote' | 'rice' | 'salad', options: Option[]) =>
     options
-      .map((o) => ({ id: o.id, label: o.label, votes: results.filter((r) => r[key] === o.id).length }))
+      .map((o) => ({ id: o.id, label: o.label, detail: o.detail ?? null, votes: results.filter((r) => r[key] === o.id).length }))
       .sort((a, b) => b.votes - a.votes);
   const proteins = tally('protein_vote', PROTEINS);
   const desserts = tally('dessert_vote', DESSERTS);
-  const winner = (t: typeof proteins) => (t[0] && t[0].votes > 0 ? t[0] : null);
+  // Todas las opciones empatadas en el primer lugar; sin votos, lista vacía.
+  const winners = (t: typeof proteins) => {
+    const max = t[0]?.votes ?? 0;
+    return max > 0 ? t.filter((o) => o.votes === max) : [];
+  };
   return {
     confirmed: results.length,
     closed: isClosed(),
@@ -103,7 +107,7 @@ async function getResults(env: Env) {
     desserts,
     rices: tally('rice', RICES),
     salads: tally('salad', SALADS),
-    winners: { protein: winner(proteins), dessert: winner(desserts) },
+    winners: { protein: winners(proteins), dessert: winners(desserts) },
   };
 }
 

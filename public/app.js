@@ -431,7 +431,7 @@ async function renderHome() {
           <p class="eyebrow">El plan, en pocas palabras</p>
           <h2>Una mesa, muchas decisiones.</h2>
         </div>
-        <p class="note">Cada invitado elige sus guarniciones. El postre ganador será para todos.</p>
+        <p class="note">Cada invitado elige sus guarniciones. El postre con más votos será para todos; si hay empate, se decide en el grupo.</p>
       </div>
       <div class="plan-grid">
         <article class="card plan-card">
@@ -473,19 +473,26 @@ async function renderHome() {
 }
 
 function bars(title, list, total) {
-  return `<div class="card"><h3>${esc(title)}</h3>${list.map((o, i) => `
-    <div class="bar-row"><div class="top"><span class="${i === 0 && o.votes ? 'badge-win' : ''}">${esc(o.label)}</span><span>${o.votes}</span></div>
+  const max = list[0]?.votes ?? 0;
+  return `<div class="card"><h3>${esc(title)}</h3>${list.map((o) => `
+    <div class="bar-row"><div class="top"><span class="${max > 0 && o.votes === max ? 'badge-win' : ''}">${esc(o.label)}</span><span>${o.votes}</span></div>
     <div class="meter"><i style="width:${total ? (o.votes / total) * 100 : 0}%"></i></div></div>`).join('')}</div>`;
 }
 
 async function renderResults() {
   const { data: r } = await api('/api/results');
-  const win = (w) => (w ? `<b>${esc(w.label)}</b>` : '<i>Aún sin votos</i>');
+  const names = (list) => {
+    const bold = list.map((o) => `<b>${esc(o.label)}</b>`);
+    return bold.length <= 1 ? bold.join('') : `${bold.slice(0, -1).join(', ')} y ${bold[bold.length - 1]}`;
+  };
+  const win = (list) => (list.length ? names(list) : '<i>Sin votos todavía</i>');
+  const tie = r.winners.protein.length > 1 || r.winners.dessert.length > 1;
   view.innerHTML = `
     <h2>Resultados</h2>
     <div class="card"><div class="big">${confirmadosLabel(r.confirmed)}</div>
       ${r.confirmed ? '' : '<div>Todavía no hay confirmados.</div>'}</div>
     <div class="card"><h3>Ganadores para todos</h3><p>Proteína: ${win(r.winners.protein)}</p><p>Postre: ${win(r.winners.dessert)}</p>
+      ${tie ? '<p><i>Empate: la decisión se resuelve en el grupo.</i></p>' : ''}
       <small>${r.closed ? 'Votación cerrada.' : 'Resultado parcial: puede cambiar hasta el cierre.'}</small></div>
     ${bars('Votación de proteína', r.proteins, r.confirmed)}
     ${bars('Votación de postre', r.desserts, r.confirmed)}
