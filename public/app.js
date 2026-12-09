@@ -4,7 +4,7 @@ import { buildGuestsCsv, printColWidths, printNoWrap } from './admin-export.js';
 import { buildKitchenCsv, kitchenSections, kitchenSummary } from './kitchen.js';
 import { winnerLine } from './winners.js';
 import { centsToInput, formatUsd, parseUsdToCents, saldoLabel } from './money.js';
-import { PROOF_MAX_UPLOADS, allocationError, chooseProofFile, chooseProofFromClipboard, defaultAllocationCents, firstImageFromItems, owedCents, adminMenuItems, assignableGuests, confirmOutcome, manualPaymentTotal, proofLabel, todayInGuayaquil, validatePayment, pendingUploadsOf, reviewAlert, canViewProofs, proofActions, canConfirmProof, proofFormErrors, proofStatusLabel, proofZoneState, sizeLabel, viewerNav } from './proofs.js';
+import { PROOF_MAX_UPLOADS, allocationError, chooseProofFile, chooseProofFromClipboard, defaultAllocationCents, firstImageFromItems, owedCents, adminMenuItems, assignableGuests, confirmOutcome, manualPaymentTotal, paymentKind, proofLabel, todayInGuayaquil, validatePayment, pendingUploadsOf, reviewAlert, canViewPayments, personProofs, proofActions, canConfirmProof, proofFormErrors, proofStatusLabel, proofZoneState, sizeLabel, viewerNav } from './proofs.js';
 import { compressProofImage } from './proof-image.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -714,7 +714,7 @@ const PROOF_UPLOAD_SVG = '<svg viewBox="0 0 24 24" width="28" height="28" fill="
 
 // Zona de subida reutilizable (Mi ficha y administración). Un botón enfocable que abre el selector,
 // acepta arrastre y pegado, muestra la vista previa comprimida y no envía hasta pulsar "Enviar".
-// Solo la imagen: el dinero (monto, fecha, referencia, pagador) se captura en "Asignación y pago".
+// Solo la imagen: el dinero (monto, fecha, referencia) se captura en "Registrar pago" (administración).
 // bare: la zona va dentro de otro formulario (diálogo de pago): sin <form> propio ni botón de envío.
 function proofUploadHtml(prefix, { bare = false } = {}) {
   const id = (s) => `${prefix}-${s}`;
@@ -992,6 +992,13 @@ viewer.addEventListener('close', () => {
 });
 // Clic en el fondo (fuera del contenido) cierra. Escape lo cierra el navegador.
 viewer.addEventListener('click', (e) => { if (e.target === viewer) closeImageViewer(); });
+// Escape con el visor abierto encima de "Ver pagos" o "Registrar pago": se atiende en captura de teclado y solo cierra el visor
+// (Chromium también cierra los diálogos de debajo). Mismo criterio que la confirmación.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !viewer.open) return;
+  e.preventDefault();
+  closeImageViewer();
+}, true);
 viewerClose.onclick = closeImageViewer;
 viewerPrev.onclick = () => showViewerItem(viewerIndex - 1);
 viewerNext.onclick = () => showViewerItem(viewerIndex + 1);
@@ -1021,14 +1028,20 @@ const adminCtx = (key) => ({
   reload: () => reloadAdmin(),
 });
 
-// Diálogo "Asignación y pago" (desde el ⋮, con la persona preseleccionada). Registra un pago:
-// - Con comprobante (imagen): se sube con su monto, fecha y referencia, y se asigna a una o varias personas.
-// - Sin comprobante: no hay a quién asignar; se suma el monto al pago manual de la persona (saldo).
+// ---------- Registrar pago (#pay-assign): formulario para un pago nuevo ----------
+// Campos: monto, fecha, referencia y comprobante (al menos monto o imagen). Al guardar con éxito cierra y refresca la tabla.
+// Ids: el bloque de subida (proofUploadHtml 'pa') ya usa pa-form, pa-error, pa-zone…; por eso el formulario es pay-add-form.
 const payAssign = $('#pay-assign');
 const payAssignBody = $('#pay-assign-body');
 let payAssignAlias = null;
 let payAssignReturn = null;
 let payAssignBusy = false;
+const PAY_KIND_TEXT = {
+  none: 'Escribe el monto o sube un comprobante.',
+  image: 'Solo comprobante: quedará pendiente hasta que completes su monto.',
+  amount: 'Solo monto: se suma al saldo de la persona, sin comprobante.',
+  both: 'Comprobante con monto: se asigna a esta persona hasta lo que debe.',
+};
 
 function closePayAssign() {
   if (payAssignBusy) return; // mientras se guarda, no se cierra
@@ -1040,24 +1053,28 @@ function openPayAssign(alias, returnEl) {
   if (!g || !adminState.key) return;
   payAssignAlias = alias;
   payAssignReturn = returnEl ?? document.activeElement;
-  const key = adminState.key;
+  if (!payAssign.open) payAssign.showModal();
+  renderPayAssign();
+  payAssignBody.querySelector('#pa-amount')?.focus(); // foco inicial en el monto
+}
+
+function renderPayAssign() {
+  const { key, guests } = adminState;
+  const g = guests.find((x) => x.alias === payAssignAlias);
+  if (!g || !key) return closePayAssign();
+  const alias = g.alias;
   const owed = owedCents(g.balanceCents);
-  const owedBy = Object.fromEntries(adminState.guests.map((x) => [x.alias, owedCents(x.balanceCents)]));
-  const people = adminState.guests.filter((x) => owedCents(x.balanceCents) > 0);
-  const personOpts = (sel) => people.map((x) => `<option value="${esc(x.alias)}"${x.alias === sel ? ' selected' : ''}>${esc(x.fullName)} (${esc(x.alias)}) · debe ${esc(formatUsd(owedCents(x.balanceCents)))}</option>`).join('');
-  const history = proofsForReview(alias);
-  $('#pay-assign-title').textContent = `Asignación y pago · ${g.fullName}`;
+  const owedBy = Object.fromEntries(guests.map((x) => [x.alias, owedCents(x.balanceCents)]));
+  $('#pay-assign-title').textContent = `Registrar pago · ${g.fullName}`;
   payAssignBody.innerHTML = `
-    <form id="pa-form" class="pay-assign-form" novalidate>
-      <div class="dlg-body pay-assign-col">
-        <p class="pay-assign-summary">Saldo: <b>${esc(saldoLabel(g.balanceCents))}</b></p>
-        ${history.length
-          ? `<ul class="pay-assign-history" aria-label="Comprobantes de esta persona">${history.map((p) => `<li><b>${esc(proofLabel(p.id))}</b> · ${esc(proofStatusLabel(p.status))} · ${esc(p.amountCents === null ? 'sin monto' : formatUsd(p.amountCents))}</li>`).join('')}</ul>`
-          : '<p class="hint">Aún no tiene comprobantes.</p>'}
-        <div class="pay-assign-fields">
+    <div class="dlg-body pay-col">
+      <p class="pay-summary">Debe <b>${esc(formatUsd(g.dueCents))}</b> · Pagado <b>${esc(formatUsd(g.paidCents))}</b></p>
+      <form id="pay-add-form" novalidate>
+        <div class="pay-fields">
           <div class="pa-field">
-            <label for="pa-amount">Monto del pago (USD)</label>
-            <input id="pa-amount" inputmode="decimal" autocomplete="off" value="${owed ? esc(centsToInput(owed)) : ''}">
+            <label for="pa-amount">Monto del pago (USD), opcional</label>
+            <input id="pa-amount" inputmode="decimal" autocomplete="off" aria-describedby="pa-kind">
+            <p class="hint pa-help" id="pa-kind" aria-live="polite"></p>
           </div>
           <div class="pa-field">
             <label for="pa-date">Fecha del pago (opcional)</label>
@@ -1066,79 +1083,46 @@ function openPayAssign(alias, returnEl) {
           <div class="pa-field">
             <label for="pa-ref">Referencia (opcional)</label>
             <input id="pa-ref" maxlength="60" autocomplete="off">
-            <p class="hint pa-help" id="pa-nohint">Sin comprobante solo se suma el monto al saldo.</p>
           </div>
           <div class="pa-field">
             <span class="pa-label" id="pa-zone-label">Comprobante (opcional)</span>
             <div id="pa-zone-wrap" aria-labelledby="pa-zone-label">${proofUploadHtml('pa', { bare: true })}</div>
           </div>
         </div>
-        <section class="pay-assign-split" id="pa-split" aria-labelledby="pa-split-title" hidden>
-          <h4 id="pa-split-title">Asignar a personas</h4>
-          <p class="hint" id="pa-unalloc" aria-live="polite"></p>
-          <div id="pa-rows"></div>
-          <div class="actions"><button type="button" class="btn secondary" id="pa-add">Agregar persona</button></div>
-        </section>
-        <p class="form-error" id="pa-error" aria-live="polite"></p>
-      </div>
-      <div class="dlg-foot pay-assign-foot">
-        <button type="button" class="btn secondary" id="pa-cancel">Cancelar</button>
-        <button type="submit" class="btn" id="pa-save">Guardar</button>
-      </div>
-    </form>`;
+        <p class="form-error" id="pay-add-error" aria-live="polite"></p>
+        <div class="dlg-foot pay-assign-foot">
+          <button type="button" class="btn secondary" id="pa-cancel">Cancelar</button>
+          <button type="submit" class="btn" id="pa-save">Guardar</button>
+        </div>
+      </form>
+    </div>`;
 
-  const amountEl = payAssignBody.querySelector('#pa-amount');
-  const rowsEl = payAssignBody.querySelector('#pa-rows');
-  const splitEl = payAssignBody.querySelector('#pa-split');
-  const errEl = payAssignBody.querySelector('#pa-error');
-  const saveBtn = payAssignBody.querySelector('#pa-save');
-  let rowSeq = 0;
-  const sumRows = () => [...rowsEl.querySelectorAll('.pa-row')].reduce((s, r) => s + (parseUsdToCents(r.querySelector('input').value) ?? 0), 0);
-  const updateUnalloc = () => {
+  const addForm = payAssignBody.querySelector('#pay-add-form');
+  const amountEl = addForm.querySelector('#pa-amount');
+  const kindEl = addForm.querySelector('#pa-kind');
+  const errEl = addForm.querySelector('#pay-add-error');
+  const saveBtn = addForm.querySelector('#pa-save');
+  const amountBad = () => amountEl.value.trim() !== '' && parseUsdToCents(amountEl.value) === null;
+  const paintKind = () => {
     const amount = parseUsdToCents(amountEl.value);
-    const text = payAssignBody.querySelector('#pa-unalloc');
-    if (amount === null) return (text.textContent = 'Escribe un monto válido para ver lo que queda sin asignar.');
-    const left = amount - sumRows();
-    text.textContent = left >= 0 ? `Sin asignar: ${formatUsd(left)}` : `Las asignaciones superan el monto por ${formatUsd(-left)}.`;
+    const kind = paymentKind({ hasImage: Boolean(zone.getImage()), amountCents: amount });
+    kindEl.textContent = amountBad() ? 'El monto debe estar entre $0,01 y $10.000,00.' : PAY_KIND_TEXT[kind];
   };
-  const addRow = (sel, cents) => {
-    const id = ++rowSeq;
-    rowsEl.insertAdjacentHTML('beforeend', `<div class="pa-row">
-      <div><label for="pa-who-${id}">Persona</label><select id="pa-who-${id}">${personOpts(sel)}</select></div>
-      <div><label for="pa-cents-${id}">Monto (USD)</label><input id="pa-cents-${id}" inputmode="decimal" autocomplete="off" value="${cents ? esc(centsToInput(cents)) : ''}"></div>
-      <button type="button" class="btn secondary" data-row-del="${id}" aria-label="Quitar esta persona de la asignación">Quitar</button>
-    </div>`);
-    updateUnalloc();
-  };
-  const updateSplit = (image) => {
-    splitEl.hidden = !image;
-    payAssignBody.querySelector('#pa-nohint').hidden = Boolean(image);
-    if (image && !rowsEl.children.length && owed > 0) {
-      const amount = parseUsdToCents(amountEl.value) ?? owed;
-      addRow(alias, Math.min(amount, owed)); // por defecto, la persona del menú por lo que debe (sin pasar del monto)
-    }
-    updateUnalloc();
-  };
-  const zone = wireProofUpload(payAssignBody.querySelector('#pa-zone-wrap'), 'pa', { onChange: updateSplit });
-  amountEl.oninput = updateUnalloc;
-  payAssignBody.querySelector('#pa-add').onclick = () => addRow('', 0);
-  rowsEl.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-row-del]');
-    if (b) { b.closest('.pa-row').remove(); updateUnalloc(); }
-  });
-  payAssignBody.querySelector('#pa-cancel').onclick = closePayAssign;
-
-  payAssignBody.querySelector('#pa-form').onsubmit = async (e) => {
+  const zone = wireProofUpload(addForm.querySelector('#pa-zone-wrap'), 'pa', { onChange: paintKind });
+  amountEl.oninput = paintKind;
+  paintKind();
+  addForm.querySelector('#pa-cancel').onclick = closePayAssign;
+  addForm.onsubmit = async (e) => {
     e.preventDefault();
     errEl.textContent = '';
+    if (amountBad()) { errEl.textContent = 'El monto debe estar entre $0,01 y $10.000,00.'; return; }
     const amountCents = parseUsdToCents(amountEl.value);
     const image = zone.getImage();
-    const paidOn = payAssignBody.querySelector('#pa-date').value || null;
-    const reference = payAssignBody.querySelector('#pa-ref').value.trim() || null;
-    const rows = image ? [...rowsEl.querySelectorAll('.pa-row')].map((r) => ({
-      alias: r.querySelector('select').value,
-      cents: parseUsdToCents(r.querySelector('input').value),
-    })) : [];
+    const kind = paymentKind({ hasImage: Boolean(image), amountCents });
+    const paidOn = addForm.querySelector('#pa-date').value || null;
+    const reference = addForm.querySelector('#pa-ref').value.trim() || null;
+    // Con imagen y monto, el comprobante se asigna a esta persona por lo que debe (sin pasar del monto).
+    const rows = kind === 'both' && owed > 0 ? [{ alias, cents: Math.min(amountCents, owed) }] : [];
     const check = validatePayment({ amountCents, hasImage: Boolean(image), rows, owedByAlias: owedBy });
     if (check.error) { errEl.textContent = check.error; return; }
 
@@ -1146,49 +1130,46 @@ function openPayAssign(alias, returnEl) {
     saveBtn.disabled = true;
     saveBtn.setAttribute('aria-busy', 'true');
     saveBtn.textContent = 'Guardando…';
-    const done = (text) => {
-      payAssignBusy = false;
-      proofFlash = text;
-    };
-    try {
-      if (image) {
-        // 1) Subir el comprobante con su monto, fecha y referencia, ligado a la persona. 2) Asignar fila por fila.
-        const up = await uploadProofRequest('/api/admin/payment-proofs', authHeader(key), image, { payer: g.fullName, amountCents, paidOn, reference, guestAlias: alias });
-        if (!up.ok) throw new Error(up.message);
-        const id = up.data.id;
-        const failed = [];
-        for (const r of rows) {
-          const who = adminState.guests.find((x) => x.alias === r.alias)?.fullName ?? r.alias;
-          const res = await adminCtx(key).assign({ id }, r.alias, r.cents);
-          if (!res.ok) failed.push(`${who}: ${allocErrorText(res)}`);
-        }
-        const left = amountCents - rows.reduce((s, r) => s + r.cents, 0);
-        done(failed.length
-          ? `${proofLabel(id)} guardado, pero no se pudo asignar a ${failed.join('; ')}.`
-          : `${proofLabel(id)} guardado${rows.length ? ` y asignado a ${rows.length} ${rows.length === 1 ? 'persona' : 'personas'}` : ''}: ${formatUsd(amountCents)}.${left > 0 ? ` Sin asignar: ${formatUsd(left)}.` : ''}`);
-      } else {
-        // Sin comprobante: se suma el monto al pago manual (paid_cents), que ya cuenta en el saldo.
-        const total = manualPaymentTotal(g.manualPaidCents, amountCents);
-        if (total === null) throw new Error('El pago supera el tope de $10.000 en total.');
-        const res = await api(`/api/admin/guests/${alias}/payment`, { method: 'PUT', headers: jsonHeaders(authHeader(key)), body: JSON.stringify({ paidCents: total }) });
-        if (!res.ok) throw new Error('No se pudo registrar el pago. Inténtalo de nuevo.');
-        done(`Pago de ${formatUsd(amountCents)} registrado en el saldo de ${g.fullName}.`);
-      }
-      if (payAssign.open) payAssign.close();
-      await reloadAdmin(g.fullName);
-    } catch (err) {
-      // Error antes de terminar: el diálogo sigue abierto para corregirlo (si el comprobante ya se subió, se avisa).
+    const fail = (msg) => {
       payAssignBusy = false;
       saveBtn.disabled = false;
       saveBtn.removeAttribute('aria-busy');
       saveBtn.textContent = 'Guardar';
-      errEl.textContent = err?.message ?? 'No se pudo guardar. Inténtalo de nuevo.';
+      errEl.textContent = msg; // el diálogo sigue abierto para corregir
+    };
+    let msg;
+    try {
+      if (kind === 'amount') {
+        // Solo monto: se suma al pago sin comprobante (paid_cents), que ya cuenta en el saldo.
+        const total = manualPaymentTotal(g.manualPaidCents, amountCents);
+        if (total === null) throw new Error('El pago supera el tope de $10.000 en total.');
+        const res = await api(`/api/admin/guests/${alias}/payment`, { method: 'PUT', headers: jsonHeaders(authHeader(key)), body: JSON.stringify({ paidCents: total }) });
+        if (!res.ok) throw new Error('No se pudo registrar el pago. Inténtalo de nuevo.');
+        msg = `Pago registrado: ${formatUsd(amountCents)} en el saldo de ${g.fullName}.`;
+      } else {
+        // Con comprobante: se sube ligado a la persona (con monto si lo hay) y, con monto, se asigna.
+        const up = await uploadProofRequest('/api/admin/payment-proofs', authHeader(key), image, { payer: g.fullName, amountCents, paidOn, reference, guestAlias: alias });
+        if (!up.ok) throw new Error(up.message);
+        msg = kind === 'image'
+          ? 'Comprobante guardado; revísalo en Ver pagos.'
+          : `Comprobante guardado con monto ${formatUsd(amountCents)}; revísalo en Ver pagos.`;
+        if (rows.length) {
+          const res = await adminCtx(key).assign({ id: up.data.id }, alias, rows[0].cents);
+          if (!res.ok) msg += ` No se pudo asignar: ${allocErrorText(res)}`;
+          else msg += ` Asignado a ${g.fullName} por ${formatUsd(rows[0].cents)}.`;
+        }
+      }
+    } catch (err) {
+      fail(err?.message ?? 'No se pudo guardar. Inténtalo de nuevo.');
+      return;
     }
+    payAssignBusy = false;
+    proofFlash = msg; // aviso breve en la lista (aria-live)
+    if (payAssign.open) payAssign.close();
+    await reloadAdmin(g.fullName);
   };
-
-  if (!payAssign.open) payAssign.showModal();
-  payAssignBody.querySelector('#pa-amount').focus(); // foco inicial en el monto
 }
+
 payAssign.addEventListener('close', () => {
   payAssignAlias = null;
   payAssignBody.innerHTML = '';
@@ -1196,8 +1177,254 @@ payAssign.addEventListener('close', () => {
   payAssignReturn = null;
 });
 payAssign.addEventListener('click', (e) => { if (e.target === payAssign) closePayAssign(); });
-payAssign.addEventListener('cancel', (e) => { if (payAssignBusy) e.preventDefault(); });
+// Con el visor abierto encima, Escape cierra solo el visor (Chromium también cierra el diálogo de debajo).
+payAssign.addEventListener('cancel', (e) => { if (payAssignBusy || viewer.open) e.preventDefault(); });
 $('#pay-assign-close').onclick = closePayAssign;
+
+// ---------- Ver pagos (#pay-view): lo registrado de una persona y su revisión ----------
+const payView = $('#pay-view');
+const payViewBody = $('#pay-view-body');
+let payViewAlias = null;
+let payViewReturn = null;
+let payViewFlash = ''; // aviso tras una acción dentro del diálogo
+
+function closePayView() {
+  if (payView.open) payView.close();
+  else payViewAlias = null;
+}
+function openPayView(alias, returnEl) {
+  const g = adminState.guests.find((x) => x.alias === alias);
+  if (!g || !adminState.key) return;
+  payViewAlias = alias;
+  payViewReturn = returnEl ?? document.activeElement;
+  payViewFlash = '';
+  if (!payView.open) payView.showModal();
+  renderPayView();
+  $('#pay-view-title').focus();
+}
+
+// Una fila de "Ver pagos": comprobante con miniatura, estado, datos y acciones. Debajo, a quién cubre.
+function payProofItem(p, g, guests) {
+  const unalloc = p.unallocatedCents ?? 0;
+  const info = [
+    p.amountCents === null ? 'Sin monto' : formatUsd(p.amountCents),
+    p.paidOn ? `Fecha ${p.paidOn}` : '',
+    p.reference ? `Ref. ${p.reference}` : '',
+  ].filter(Boolean).join(' · ');
+  const acts = proofActions(p.status, 'admin');
+  const canConfirm = canConfirmProof(p.amountCents);
+  const confirm = acts.includes('confirm')
+    ? `<button type="button" class="btn" data-pay-confirm="${p.id}"${canConfirm ? '' : ` disabled aria-describedby="pay-nomonto-${p.id}"`}>Confirmar</button>${canConfirm ? '' : `<span class="hint" id="pay-nomonto-${p.id}">Completa el monto para confirmar.</span>`}`
+    : '';
+  const reject = acts.includes('reject') ? `<button type="button" class="btn secondary" data-pay-reject="${p.id}">Rechazar</button>` : '';
+  const del = acts.includes('delete') ? `<button type="button" class="btn secondary admin-danger-btn" data-pay-del="${p.id}">Eliminar</button>` : '';
+  const complete = acts.includes('confirm') && !canConfirm
+    ? `<form class="pay-inline" data-complete="${p.id}" novalidate>
+        <p class="hint">Este comprobante no tiene monto. Escríbelo para poder confirmarlo.</p>
+        <div class="pay-inline-grid">
+          <label>Monto (USD)<input inputmode="decimal" autocomplete="off" data-c-amt></label>
+          <label>Fecha (opcional)<input type="date" data-c-date value="${esc(p.paidOn ?? '')}"></label>
+          <label>Referencia (opcional)<input maxlength="60" autocomplete="off" data-c-ref value="${esc(p.reference ?? '')}"></label>
+        </div>
+        <p class="form-error" data-c-error role="alert"></p>
+        <div class="actions"><button class="btn secondary" type="submit">Guardar datos</button></div>
+      </form>`
+    : '';
+  let cover = '';
+  if (p.status !== 'rechazado') {
+    const allocs = p.allocations.map((a) => `<li class="pay-cover-row"><span>Cubre a: <b>${esc(a.guestName)}</b> por <b>${esc(formatUsd(a.amountCents))}</b></span><button type="button" class="btn secondary" data-alloc-del="${a.id}" aria-label="Quitar a ${esc(a.guestName)} de este comprobante">Quitar</button></li>`).join('');
+    const who = assignableGuests(guests, p.allocations);
+    const def = who.find((x) => x.alias === g.alias) ?? who[0];
+    let coverForm = '';
+    if (p.amountCents !== null && unalloc > 0) {
+      coverForm = def
+        ? `<form class="pay-inline" data-cover="${p.id}" novalidate>
+            <p class="pay-cover-question"><b>¿A quién cubre este comprobante?</b> <span class="hint">Sin asignar: ${esc(formatUsd(unalloc))}</span></p>
+            <div class="pay-inline-grid">
+              <label>Persona<select data-cover-who>${who.map((x) => `<option value="${esc(x.alias)}" data-name="${esc(x.fullName)}" data-owed="${owedCents(x.balanceCents)}"${x.alias === def.alias ? ' selected' : ''}>${esc(x.fullName)} · debe ${esc(formatUsd(owedCents(x.balanceCents)))}</option>`).join('')}</select></label>
+              <label>Monto (USD)<input inputmode="decimal" autocomplete="off" data-cover-amt value="${esc(centsToInput(defaultAllocationCents(unalloc, owedCents(def.balanceCents))))}"></label>
+            </div>
+            <p class="form-error" data-cover-error role="alert"></p>
+            <div class="actions"><button class="btn secondary" type="submit">Asignar</button></div>
+          </form>`
+        : '<p class="hint">No hay personas con saldo pendiente para asignar.</p>';
+    }
+    cover = `<div class="pay-cover">
+      ${allocs ? `<ul class="pay-cover-list">${allocs}</ul>` : `<p class="hint">${p.amountCents === null ? 'Sin monto, todavía no cubre a nadie.' : 'Todavía no cubre a nadie.'}</p>`}
+      ${coverForm}
+    </div>`;
+  }
+  return `<li class="pay-item" data-proof="${p.id}">
+    <div class="pay-item-head">
+      ${proofThumbHtml(p)}
+      <div class="pay-item-info">
+        <div class="pay-item-title"><b>${esc(proofLabel(p.id))}</b> ${proofBadge(p.status)}</div>
+        ${info ? `<div class="hint">${esc(info)}</div>` : ''}
+        <div class="pay-item-actions"><button type="button" class="btn secondary" data-proof-view="${p.id}">Ver imagen</button>${confirm}${reject}${del}</div>
+      </div>
+    </div>
+    ${complete}
+    ${cover}
+  </li>`;
+}
+
+// Pinta "Ver pagos" con los datos de adminState. Se llama al abrir y tras cada acción (desde reloadAdmin).
+function renderPayView() {
+  const { key, guests } = adminState;
+  const g = guests.find((x) => x.alias === payViewAlias);
+  if (!g || !key) return closePayView();
+  const alias = g.alias;
+  const ctx = adminCtx(key);
+  const list = personProofs(alias, adminState.proofs);
+  const flash = payViewFlash;
+  payViewFlash = '';
+  $('#pay-view-title').textContent = `Ver pagos · ${g.fullName}`;
+
+  const manual = g.manualPaidCents ?? 0;
+  const manualItem = manual > 0
+    ? `<li class="pay-item">
+        <div class="pay-item-head"><div class="pay-item-info">
+          <div class="pay-item-title"><b>Pago · ${esc(formatUsd(manual))}</b> <span class="hint">sin comprobante</span></div>
+          <div class="pay-item-actions"><button type="button" class="btn secondary" data-manual-edit aria-expanded="false">Corregir</button></div>
+        </div></div>
+        <form class="pay-inline" data-manual-form hidden novalidate>
+          <label>Total sin comprobante (USD)<input inputmode="decimal" autocomplete="off" data-manual-amt value="${esc(centsToInput(manual))}"></label>
+          <p class="form-error" data-manual-error role="alert"></p>
+          <div class="actions"><button class="btn secondary" type="submit">Guardar corrección</button></div>
+        </form>
+      </li>`
+    : '';
+  const hasAny = Boolean(manualItem) || list.length > 0;
+
+  payViewBody.innerHTML = `
+    <div class="dlg-body pay-col">
+      ${flash ? `<p class="notice pay-flash" role="status" aria-live="polite" tabindex="-1">${esc(flash)}</p>` : ''}
+      <p class="pay-summary">Debe <b>${esc(formatUsd(g.dueCents))}</b> · Pagado <b>${esc(formatUsd(g.paidCents))}</b></p>
+      <section class="pay-section" aria-labelledby="pay-list-title">
+        <h3 id="pay-list-title">Pagos registrados</h3>
+        <p class="form-error" id="pay-list-error" role="alert"></p>
+        ${hasAny ? `<ul class="pay-list">${manualItem}${list.map((p) => payProofItem(p, g, guests)).join('')}</ul>` : '<p class="hint">Aún no hay pagos registrados.</p>'}
+      </section>
+      <div class="dlg-foot pay-assign-foot">
+        <button type="button" class="btn" data-new-pay>Registrar otro pago</button>
+      </div>
+    </div>`;
+
+  const listErr = payViewBody.querySelector('#pay-list-error');
+  const refresh = (msg) => { payViewFlash = msg; return reloadAdmin(); };
+
+  // Ver imagen (miniatura o botón) abre el visor con los comprobantes de la persona.
+  wireProofList(payViewBody, list, ctx);
+
+  payViewBody.querySelector('[data-new-pay]').onclick = () => {
+    const back = payViewReturn; // se captura antes de cerrar: el cierre lo borra
+    closePayView();
+    openPayAssign(alias, back);
+  };
+
+  // Pago sin comprobante: corregir el total manual (PUT paidCents).
+  const manualBtn = payViewBody.querySelector('[data-manual-edit]');
+  if (manualBtn) {
+    const mf = payViewBody.querySelector('[data-manual-form]');
+    manualBtn.onclick = () => {
+      mf.hidden = !mf.hidden;
+      manualBtn.setAttribute('aria-expanded', String(!mf.hidden));
+      if (!mf.hidden) mf.querySelector('input').focus();
+    };
+    mf.onsubmit = async (e) => {
+      e.preventDefault();
+      const err = mf.querySelector('[data-manual-error]');
+      err.textContent = '';
+      const cents = parseUsdToCents(mf.querySelector('[data-manual-amt]').value);
+      if (cents === null || cents > 1000000) { err.textContent = 'El monto debe estar entre $0,00 y $10.000,00.'; return; }
+      const res = await api(`/api/admin/guests/${alias}/payment`, { method: 'PUT', headers: jsonHeaders(authHeader(key)), body: JSON.stringify({ paidCents: cents }) });
+      if (!res.ok) { err.textContent = 'No se pudo corregir el pago. Inténtalo de nuevo.'; return; }
+      await refresh('Pago sin comprobante corregido.');
+    };
+  }
+
+  // Confirmar (exige monto), Rechazar y Eliminar (con su confirmación propia).
+  payViewBody.querySelectorAll('[data-pay-confirm]').forEach((b) => (b.onclick = async () => {
+    const id = +b.dataset.payConfirm;
+    const r = await ctx.act('POST', `/api/admin/payment-proofs/${id}/confirm`);
+    if (!r.ok) { listErr.textContent = r.data?.message ?? 'No se pudo confirmar. Inténtalo de nuevo.'; return; }
+    await refresh(`${proofLabel(id)} confirmado.`);
+  }));
+  payViewBody.querySelectorAll('[data-pay-reject]').forEach((b) => (b.onclick = () => {
+    const id = +b.dataset.payReject;
+    confirmAction({
+      title: '¿Rechazar comprobante?',
+      message: 'No contará para el pago. La imagen se conserva para auditoría.',
+      confirmLabel: 'Rechazar',
+      onConfirm: async () => resultOf(await ctx.act('POST', `/api/admin/payment-proofs/${id}/reject`), 'No se pudo rechazar. Inténtalo de nuevo.'),
+      onDone: () => refresh(`${proofLabel(id)} rechazado.`),
+    });
+  }));
+  payViewBody.querySelectorAll('[data-pay-del]').forEach((b) => (b.onclick = () => {
+    const id = +b.dataset.payDel;
+    confirmAction({
+      title: '¿Eliminar comprobante?',
+      message: 'Se quitará la imagen y sus asignaciones. No se puede recuperar.',
+      confirmLabel: 'Eliminar',
+      onConfirm: async () => resultOf(await ctx.act('DELETE', `/api/admin/payment-proofs/${id}`), 'No se pudo eliminar el comprobante. Inténtalo de nuevo.'),
+      onDone: () => refresh(`${proofLabel(id)} eliminado.`),
+    });
+  }));
+
+  // Completar monto, fecha y referencia de un comprobante sin monto (PATCH). Después ya se puede confirmar.
+  payViewBody.querySelectorAll('[data-complete]').forEach((form) => (form.onsubmit = async (e) => {
+    e.preventDefault();
+    const id = +form.dataset.complete;
+    const p = list.find((x) => x.id === id);
+    const err = form.querySelector('[data-c-error]');
+    err.textContent = '';
+    const amountCents = parseUsdToCents(form.querySelector('[data-c-amt]').value);
+    const paidOn = form.querySelector('[data-c-date]').value || null;
+    const reference = form.querySelector('[data-c-ref]').value.trim() || null;
+    const errors = proofFormErrors({ payer: p.payerName, amountCents, paidOn, reference });
+    if (Object.keys(errors).length) { err.textContent = Object.values(errors).join(' '); return; }
+    const r = await ctx.act('PATCH', `/api/admin/payment-proofs/${id}`, { payerName: p.payerName, amountCents, paidOn, reference });
+    if (!r.ok) { err.textContent = allocErrorText(r); return; }
+    await refresh(`Monto guardado en ${proofLabel(id)}. Ya puedes confirmarlo.`);
+  }));
+
+  // ¿A quién cubre este comprobante?: asignar lo que queda sin asignar (tope: monto del comprobante y deuda).
+  payViewBody.querySelectorAll('[data-cover]').forEach((form) => {
+    const sel = form.querySelector('[data-cover-who]');
+    const amt = form.querySelector('[data-cover-amt]');
+    const id = +form.dataset.cover;
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const p = list.find((x) => x.id === id);
+      const err = form.querySelector('[data-cover-error]');
+      err.textContent = '';
+      const cents = parseUsdToCents(amt.value);
+      const msg = allocationError(cents ?? NaN, { unallocated: p.unallocatedCents ?? 0, owed: +sel.selectedOptions[0].dataset.owed });
+      if (msg) { err.textContent = msg; return; }
+      const r = await ctx.assign(p, sel.value, cents);
+      if (!r.ok) { err.textContent = allocErrorText(r); return; }
+      await refresh(`${proofLabel(id)}: asignado ${formatUsd(cents)} a ${sel.selectedOptions[0].dataset.name}.`);
+    };
+  });
+  payViewBody.querySelectorAll('[data-alloc-del]').forEach((b) => (b.onclick = async () => {
+    const r = await ctx.act('DELETE', `/api/admin/payment-allocations/${b.dataset.allocDel}`);
+    if (!r.ok) { listErr.textContent = 'No se pudo quitar la asignación. Inténtalo de nuevo.'; return; }
+    await refresh('Asignación quitada.');
+  }));
+
+  // Tras una acción, el aviso recibe el foco (aria-live lo anuncia).
+  if (flash) payViewBody.querySelector('.pay-flash')?.focus();
+}
+
+payView.addEventListener('close', () => {
+  payViewAlias = null;
+  payViewBody.innerHTML = '';
+  if (payViewReturn?.isConnected) payViewReturn.focus();
+  payViewReturn = null;
+});
+payView.addEventListener('click', (e) => { if (e.target === payView) closePayView(); });
+payView.addEventListener('cancel', (e) => { if (viewer.open) e.preventDefault(); });
+$('#pay-view-close').onclick = closePayView;
 
 // Confirmación propia para borrar o rechazar (todos los borrados pasan por aquí). Nunca ejecuta la acción sin pulsar
 // el botón de confirmar. onConfirm() → { ok, message }; si ok, se cierra y corre onDone(); si no, el error queda dentro.
@@ -1274,232 +1501,6 @@ actOk.onclick = async () => {
 // Resultado de una llamada a la API para confirmAction: ok, o el mensaje del servidor (409, etc.) o uno genérico.
 const resultOf = (r, fallback) => ({ ok: r.ok, message: r.ok ? '' : (r.data?.message ?? fallback) });
 
-// Comprobantes de una persona para revisar: los que subió o los asignados a ella, sin rechazados. Pendientes primero.
-function proofsForReview(alias) {
-  const rank = { pendiente: 0, confirmado: 1 };
-  return (adminState.proofs ?? [])
-    .filter((p) => p.status !== 'rechazado' && (p.uploadedByAlias === alias || p.payerAlias === alias || p.allocations.some((a) => a.guestAlias === alias)))
-    .sort((a, b) => (rank[a.status] ?? 2) - (rank[b.status] ?? 2));
-}
-
-// Diálogo "Ver comprobante": revisar un comprobante (imagen, datos, saldo) y actuar: confirmar, rechazar o eliminar.
-const review = $('#review');
-const reviewBody = $('#review-body');
-let reviewAlias = null;
-let reviewProofId = null;
-let reviewFlash = ''; // aviso breve dentro del diálogo tras asignar o quitar
-let reviewReturn = null;
-let reviewUrl = null;
-let reviewUrlFor = null; // id del comprobante cuya imagen está en reviewUrl
-let reviewSeq = 0;
-
-function releaseReviewUrl() {
-  if (reviewUrl) { URL.revokeObjectURL(reviewUrl); proofUrls.delete(reviewUrl); }
-  reviewUrl = null;
-  reviewUrlFor = null;
-}
-function closeReview() {
-  if (review.open) review.close();
-  else reviewAlias = null;
-}
-function openReview(alias, returnEl) {
-  const list = proofsForReview(alias);
-  if (!list.length || !adminState.key) return;
-  reviewAlias = alias;
-  reviewProofId = list[0].id;
-  reviewReturn = returnEl ?? document.activeElement;
-  // Primero abrir y luego pintar: la carga de la imagen solo es válida con el diálogo abierto.
-  if (!review.open) review.showModal();
-  renderReview();
-  // Foco inicial: el primer control útil del diálogo (navegación, campos o acciones).
-  if (review.open) reviewBody.querySelector('input, button:not([disabled])')?.focus();
-}
-review.addEventListener('close', () => {
-  reviewSeq++;
-  releaseReviewUrl();
-  reviewAlias = null;
-  reviewBody.innerHTML = '';
-  if (reviewReturn?.isConnected) reviewReturn.focus();
-  reviewReturn = null;
-});
-review.addEventListener('click', (e) => { if (e.target === review) closeReview(); });
-$('#review-close').onclick = closeReview;
-
-// Carga la imagen del comprobante con la misma autorización de siempre; si ya está cargada, la reutiliza.
-async function loadReviewImage(p, img, status) {
-  const seq = ++reviewSeq;
-  if (reviewUrlFor === p.id && reviewUrl) { img.src = reviewUrl; status.textContent = ''; return; }
-  releaseReviewUrl();
-  img.removeAttribute('src');
-  status.textContent = 'Cargando imagen…';
-  const res = await fetch(`/api/admin/payment-proofs/${p.id}/image`, { headers: authHeader(adminState.key) });
-  if (seq !== reviewSeq || !review.open) return;
-  if (!res.ok) { status.textContent = 'No se pudo abrir la imagen.'; return; }
-  const url = URL.createObjectURL(await res.blob());
-  if (seq !== reviewSeq) { URL.revokeObjectURL(url); return; }
-  reviewUrl = url;
-  reviewUrlFor = p.id;
-  proofUrls.add(url);
-  img.src = url;
-  status.textContent = '';
-}
-
-function renderReview() {
-  const { key, guests } = adminState;
-  const g = guests.find((x) => x.alias === reviewAlias);
-  const list = reviewAlias ? proofsForReview(reviewAlias) : [];
-  if (!g || !key || !list.length) return closeReview();
-  const idx = Math.max(0, list.findIndex((p) => p.id === reviewProofId));
-  const p = list[idx];
-  reviewProofId = p.id;
-  const nav = viewerNav(idx, list.length);
-  const actions = proofActions(p.status, 'admin');
-  const canConfirm = canConfirmProof(p.amountCents);
-  const needsData = actions.includes('confirm') && !canConfirm;
-  // Asignación: solo con monto y sin rechazar. Sin asignar = monto − lo ya asignado; personas = con saldo y no asignadas aquí.
-  const flash = reviewFlash;
-  reviewFlash = '';
-  const canAssignHere = p.amountCents !== null && p.status !== 'rechazado';
-  const unalloc = p.unallocatedCents ?? 0;
-  const people = assignableGuests(guests, p.allocations);
-  const assignSection = `<section class="review-assign" aria-labelledby="review-assign-title">
-          <h4 id="review-assign-title">Asignar a personas</h4>
-          ${p.allocations.length
-            ? `<ul class="review-alloc-list">${p.allocations.map((a) => `<li><span>${esc(a.guestName)} <small>${esc(a.guestAlias)}</small> · <b>${esc(formatUsd(a.amountCents))}</b></span><button type="button" class="btn secondary" data-alloc-del="${a.id}" aria-label="Quitar a ${esc(a.guestName)} de este comprobante">Quitar</button></li>`).join('')}</ul>`
-            : '<p class="hint">Todavía no está asignado a nadie.</p>'}
-          ${!canAssignHere ? (p.status === 'rechazado' ? '' : '<p class="hint">Completa el monto para poder asignarlo.</p>') : `
-            <p class="hint">${unalloc > 0 ? `Sin asignar: <b>${esc(formatUsd(unalloc))}</b>` : 'Todo el monto está asignado.'}</p>
-            ${unalloc > 0 && people.length ? `<form id="review-assign-form" novalidate>
-              <label for="ra-who">Persona</label>
-              <select id="ra-who">${people.map((x) => `<option value="${esc(x.alias)}" data-owed="${owedCents(x.balanceCents)}">${esc(x.fullName)} (${esc(x.alias)}) · debe ${esc(formatUsd(owedCents(x.balanceCents)))}</option>`).join('')}</select>
-              <label for="ra-amt">Monto (USD)</label>
-              <input id="ra-amt" inputmode="decimal" autocomplete="off">
-              <p class="form-error" data-assign-error role="alert"></p>
-              <div class="actions"><button class="btn" type="submit">Asignar</button></div>
-            </form>` : (unalloc > 0 ? '<p class="hint">No hay personas con saldo pendiente para asignar.</p>' : '')}`}
-        </section>`;
-  const badgeClass = { pendiente: 'pending', confirmado: 'ok', rechazado: 'rejected' }[p.status] ?? '';
-  $('#review-title').textContent = g.fullName;
-  reviewBody.innerHTML = `
-    <div class="review-grid">
-      <div class="review-stage">
-        <nav class="review-nav" aria-label="Comprobantes de ${esc(g.fullName)}"${nav.visible ? '' : ' hidden'}>
-          <button type="button" class="btn secondary" data-review-prev${nav.prevDisabled ? ' disabled' : ''} aria-label="Comprobante anterior">&lsaquo; Anterior</button>
-          <span aria-live="polite">${esc(nav.count)}</span>
-          <button type="button" class="btn secondary" data-review-next${nav.nextDisabled ? ' disabled' : ''} aria-label="Comprobante siguiente">Siguiente &rsaquo;</button>
-        </nav>
-        <p class="form-error" data-review-status role="status" aria-live="polite"></p>
-        <img class="review-img" id="review-img" alt="Imagen del comprobante de ${esc(p.payerName)}">
-      </div>
-      <div class="review-side">
-        ${flash ? `<p class="notice" role="status" aria-live="polite">${esc(flash)}</p>` : ''}
-        <dl class="review-data">
-          <dt>Identificador</dt><dd>${esc(proofLabel(p.id))}</dd>
-          <dt>Estado</dt><dd><span class="proof-badge ${badgeClass}">${esc(proofStatusLabel(p.status))}</span></dd>
-          <dt>Pagador</dt><dd>${esc(p.payerName)}</dd>
-          <dt>Monto</dt><dd>${p.amountCents === null ? 'Sin monto' : esc(formatUsd(p.amountCents))}</dd>
-          ${p.paidOn ? `<dt>Fecha</dt><dd>${esc(p.paidOn)}</dd>` : ''}
-          ${p.reference ? `<dt>Referencia</dt><dd>${esc(p.reference)}</dd>` : ''}
-          <dt>Saldo de la persona</dt><dd>${esc(saldoLabel(g.balanceCents))}</dd>
-        </dl>
-        ${needsData ? `<form class="review-edit" id="review-edit" novalidate>
-          <p class="hint">Completa los datos del pago para poder confirmarlo.</p>
-          <label for="rv-payer">Quién pagó</label>
-          <input id="rv-payer" maxlength="80" autocomplete="off" value="${esc(p.payerName)}">
-          <label for="rv-amount">Monto (USD)</label>
-          <input id="rv-amount" inputmode="decimal" autocomplete="off">
-          <label for="rv-date">Fecha del pago (opcional)</label>
-          <input id="rv-date" type="date" value="${esc(p.paidOn ?? '')}">
-          <label for="rv-ref">Referencia (opcional)</label>
-          <input id="rv-ref" maxlength="60" autocomplete="off" value="${esc(p.reference ?? '')}">
-          <div class="actions"><button class="btn secondary" type="submit">Guardar datos</button></div>
-        </form>` : ''}
-        <div class="actions review-actions">
-          ${actions.includes('confirm') ? `<button type="button" class="btn" data-review-confirm${canConfirm ? '' : ' disabled aria-describedby="review-nomonto"'}>Confirmar</button>` : ''}
-          ${actions.includes('reject') ? '<button type="button" class="btn secondary" data-review-reject>Rechazar</button>' : ''}
-          ${actions.includes('delete') ? '<button type="button" class="btn secondary admin-danger-btn" data-review-del>Eliminar</button>' : ''}
-        </div>
-        ${needsData ? '<p class="hint" id="review-nomonto">Sin monto no se puede confirmar.</p>' : ''}
-        ${assignSection}
-        <p class="form-error" data-review-error role="alert"></p>
-      </div>
-    </div>`;
-
-  const fail = (msg) => { reviewBody.querySelector('[data-review-error]').textContent = msg; };
-  const go = (delta) => { reviewProofId = list[idx + delta].id; renderReview(); };
-  const prev = reviewBody.querySelector('[data-review-prev]');
-  const next = reviewBody.querySelector('[data-review-next]');
-  if (prev) prev.onclick = () => go(-1);
-  if (next) next.onclick = () => go(1);
-  loadReviewImage(p, reviewBody.querySelector('#review-img'), reviewBody.querySelector('[data-review-status]'));
-
-  const form = reviewBody.querySelector('#review-edit');
-  if (form) {
-    form.onsubmit = async (e) => {
-      e.preventDefault();
-      const amountCents = parseUsdToCents(form.querySelector('#rv-amount').value);
-      const payer = form.querySelector('#rv-payer').value.trim();
-      const paidOn = form.querySelector('#rv-date').value || null;
-      const reference = form.querySelector('#rv-ref').value.trim() || null;
-      const errors = proofFormErrors({ payer, amountCents, paidOn, reference });
-      if (Object.keys(errors).length) return fail(Object.values(errors).join(' '));
-      const r = await adminCtx(key).act('PATCH', `/api/admin/payment-proofs/${p.id}`, { payerName: payer, amountCents, paidOn, reference });
-      if (!r.ok) return fail(allocErrorText(r));
-      await reloadAdmin(); // vuelve a pintar el diálogo con el monto ya guardado
-    };
-  }
-  const act = async (method, path, done) => {
-    const r = await adminCtx(key).act(method, path);
-    if (!r.ok) return fail(method === 'DELETE' ? 'No se pudo eliminar el comprobante.' : 'No se pudo completar la acción. Inténtalo de nuevo.');
-    closeReview();
-    proofFlash = done;
-    await reloadAdmin(g.fullName);
-  };
-  const confirmBtn = reviewBody.querySelector('[data-review-confirm]');
-  if (confirmBtn) confirmBtn.onclick = () => act('POST', `/api/admin/payment-proofs/${p.id}/confirm`, 'Comprobante confirmado.');
-  // Rechazar y eliminar pasan por la confirmación propia; la acción solo corre al pulsar su botón dentro de ella.
-  const reviewAction = (title, message, label, method, path, done) => confirmAction({
-    title,
-    message,
-    confirmLabel: label,
-    onConfirm: async () => resultOf(await adminCtx(key).act(method, path), 'No se pudo completar la acción. Inténtalo de nuevo.'),
-    onDone: async () => { closeReview(); proofFlash = done; await reloadAdmin(g.fullName); },
-  });
-  const rejectBtn = reviewBody.querySelector('[data-review-reject]');
-  if (rejectBtn) rejectBtn.onclick = () => reviewAction('¿Rechazar comprobante?', 'No contará para el pago. La imagen se conserva para auditoría.', 'Rechazar', 'POST', `/api/admin/payment-proofs/${p.id}/reject`, 'Comprobante rechazado.');
-  const delBtn = reviewBody.querySelector('[data-review-del]');
-  if (delBtn) delBtn.onclick = () => reviewAction('¿Eliminar comprobante?', 'Se quitará la imagen y sus asignaciones. No se puede recuperar.', 'Eliminar', 'DELETE', `/api/admin/payment-proofs/${p.id}`, 'Comprobante eliminado.');
-
-  // Asignar: mismas validaciones de antes (monto ≤ sin asignar, ≤ lo que debe). El servidor vuelve a validarlas.
-  const af = reviewBody.querySelector('#review-assign-form');
-  if (af) {
-    const sel = af.querySelector('#ra-who');
-    const amt = af.querySelector('#ra-amt');
-    const err = af.querySelector('[data-assign-error]');
-    const suggest = () => (amt.value = centsToInput(defaultAllocationCents(unalloc, +sel.selectedOptions[0].dataset.owed)));
-    sel.onchange = suggest;
-    suggest();
-    af.onsubmit = async (e) => {
-      e.preventDefault();
-      err.textContent = '';
-      const cents = parseUsdToCents(amt.value);
-      const msg = allocationError(cents ?? NaN, { unallocated: unalloc, owed: +sel.selectedOptions[0].dataset.owed });
-      if (msg) { err.textContent = msg; return; }
-      const r = await adminCtx(key).assign(p, sel.value, cents);
-      if (!r.ok) { err.textContent = allocErrorText(r); return; }
-      reviewFlash = `Asignado: ${formatUsd(cents)}.`;
-      await reloadAdmin();
-      reviewBody.querySelector('#ra-who')?.focus(); // para asignar a otra persona sin volver a buscar el control
-    };
-  }
-  reviewBody.querySelectorAll('[data-alloc-del]').forEach((b) => (b.onclick = async () => {
-    const r = await adminCtx(key).act('DELETE', `/api/admin/payment-allocations/${b.dataset.allocDel}`);
-    if (!r.ok) return fail('No se pudo quitar la asignación. Inténtalo de nuevo.');
-    reviewFlash = 'Asignación quitada.';
-    await reloadAdmin();
-  }));
-}
-
 // Tras recargar la administración, el ⋮ original ya no existe: el foco vuelve al ⋮ de esa persona en la vista nueva.
 function focusMenuOf(fullName) {
   const t = [...document.querySelectorAll('#admin-list .admin-kebab')]
@@ -1511,13 +1512,12 @@ function focusMenuOf(fullName) {
 // El foco pendiente se aplica en cada pintado de la lista (drawList) durante un instante, así un repintado posterior no lo pierde.
 let focusAfterRender = null;
 async function reloadAdmin(focusName = null) {
-  releaseReviewUrl(); // renderAdmin revoca todas las URL de imagen: la del diálogo de revisión se vuelve a pedir
   if (focusName) {
     focusAfterRender = focusName;
     setTimeout(() => { focusAfterRender = null; }, 800);
   }
-  await renderAdmin();
-  if (reviewAlias) renderReview();
+  await renderAdmin(); // renderAdmin revoca las URL de imagen; el diálogo "Ver pagos" vuelve a pedirlas al repintarse
+  if (payView.open && payViewAlias) renderPayView();
 }
 
 // Mi ficha: solo subir la imagen, ver el estado y ver la imagen propia. Sin montos, fechas, referencias ni asignaciones.
@@ -1607,22 +1607,22 @@ async function renderAdmin() {
     const v = values(g);
     return ADMIN_COLS.slice(1).map((c) => [c.label, esc(v[c.key])]);
   };
-  // Menú ⋮ de cada invitado: Copiar enlace, Asignación y pago, Ver comprobante (solo si tiene) y Borrar.
-  // El punto de alerta va en el ⋮ solo si hay comprobantes subidos pendientes de revisar. Nada por saldo.
+  // Menú ⋮ de cada invitado: Copiar enlace, Registrar pago (siempre), Ver pagos (si hay algo registrado) y Borrar.
+  // El punto de alerta va en el ⋮ solo si hay comprobantes pendientes de revisar. Nada por saldo.
   const menu = (i, g) => {
     const alert = reviewAlert(pendingUploadsOf(g.alias, proofs ?? []));
     const label = `Opciones de ${g.fullName}${alert ? `. ${alert.label}` : ''}`;
-    const hasProofs = canViewProofs(proofsForReview(g.alias));
+    const hasPayments = canViewPayments(personProofs(g.alias, proofs ?? []), g.manualPaidCents ?? 0);
     const items = {
       copy: `<button type="button" data-copy="${i}">Copiar enlace</button>`,
-      assign: `<button type="button" data-assign-pay="${i}">Asignación y pago</button>`,
-      view: `<button type="button" data-view-proofs="${i}">Ver comprobante</button>`,
+      assign: `<button type="button" data-assign-pay="${i}">Registrar pago</button>`,
+      view: `<button type="button" data-view-pay="${i}">Ver pagos</button>`,
       delete: `<button type="button" class="admin-danger" data-del="${esc(g.alias)}">Borrar</button>`,
     };
     return `<div class="admin-menu">
       <button type="button" class="admin-kebab admin-menu-trigger" aria-label="${esc(label)}" title="${esc(label)}" aria-expanded="false">${ADMIN_KEBAB_SVG}${alert ? `<span class="review-dot" role="img" aria-label="${esc(alert.label)}" title="${esc(alert.label)}"></span>` : ''}</button>
       <div class="admin-menu-list" hidden>
-        ${adminMenuItems(hasProofs).map((k) => items[k]).join('')}
+        ${adminMenuItems(hasPayments).map((k) => items[k]).join('')}
       </div>
     </div>`;
   };
@@ -1847,7 +1847,7 @@ ${kitchenHtml(kitchenSummary(guests, config))}
       setAdminMenu(menu, false);
       open(trigger);
     };
-    list.querySelectorAll('[data-view-proofs]').forEach((b) => (b.onclick = () => fromMenu(b, (t) => openReview(guests[+b.dataset.viewProofs].alias, t))));
+    list.querySelectorAll('[data-view-pay]').forEach((b) => (b.onclick = () => fromMenu(b, (t) => openPayView(guests[+b.dataset.viewPay].alias, t))));
     list.querySelectorAll('[data-assign-pay]').forEach((b) => (b.onclick = () => fromMenu(b, (t) => openPayAssign(guests[+b.dataset.assignPay].alias, t))));
     // Opciones: marcar casillas no cierra el menú; Recargar sí.
     view.querySelectorAll('.admin-options .admin-menu-trigger').forEach(wireAdminTrigger);

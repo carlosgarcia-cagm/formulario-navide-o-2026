@@ -566,6 +566,41 @@ test('pago sin comprobante: el monto se registra en el saldo (paid_cents) y se s
   assert.equal(ana.balanceCents, 0, 'Ana debe 1350 y quedó pagada');
 });
 
+// --- Registrar pago desde "Asignación y pago": solo imagen, solo monto, o imagen y monto ---
+
+test('solo imagen desde el ⋮: 201 pendiente sin monto, aparece en la lista de la persona y su imagen se ve (200)', async () => {
+  const { env } = await setup();
+  const bytes = fakeImage('image/webp', 3000, 61);
+  const res = await adminUpload(env, { payer: 'Ana López', guestAlias: 'ana-lopez' }, bytes, 'image/webp');
+  assert.equal(res.status, 201);
+  const { id, status } = await res.json();
+  assert.equal(status, 'pendiente');
+  const [p] = await adminProofs(env);
+  assert.deepEqual([p.id, p.amountCents, p.status, p.payerAlias], [id, null, 'pendiente', 'ana-lopez']);
+  const img = await call(env, `/api/admin/payment-proofs/${id}/image`, { headers: ADMIN });
+  assert.equal(img.status, 200, 'la imagen sin monto se puede ver');
+  assert.equal(img.headers.get('content-type'), 'image/webp');
+  assert.deepEqual(new Uint8Array(await img.arrayBuffer()), bytes);
+});
+
+test('imagen y monto ligados a una persona: confirmado y asignable por ese monto', async () => {
+  const { env } = await setup();
+  const res = await adminUpload(env, { payer: 'Ana López', amountCents: 1350, guestAlias: 'ana-lopez' });
+  assert.equal(res.status, 201);
+  const { id, status } = await res.json();
+  assert.equal(status, 'confirmado');
+  assert.equal((await allocate(env, id, 'ana-lopez', 1350)).status, 201);
+  const [p] = await adminProofs(env);
+  assert.deepEqual([p.payerAlias, p.unallocatedCents, p.allocations.map((a) => a.guestAlias)], ['ana-lopez', 0, ['ana-lopez']]);
+});
+
+test('sin imagen ni monto no se guarda nada: 400 y ninguna fila', async () => {
+  const { env, DB } = await setup();
+  const res = await call(env, '/api/admin/payment-proofs?payer=Ana', { method: 'POST', headers: ADMIN });
+  assert.equal(res.status, 400);
+  assert.equal(count(DB, 'payment_proofs'), 0);
+});
+
 test('el ID visible del comprobante es su id de base de datos (el que devuelve la API)', async () => {
   const { env } = await setup();
   const id = (await (await adminUpload(env, { payer: 'Ana', amountCents: 500 })).json()).id;

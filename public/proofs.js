@@ -18,29 +18,40 @@ export const sizeLabel = (bytes) => `${Math.max(1, Math.round(bytes / 1024))} KB
 export const unallocatedCents = (amountCents, allocations = []) =>
   amountCents === null || amountCents === undefined ? null : amountCents - allocations.reduce((sum, a) => sum + a.amountCents, 0);
 
-// Comprobantes subidos por una persona que aún están pendientes de revisión (uploadedByAlias).
+// Comprobantes pendientes de revisión de una persona: los que subió ella y los que tienen su nombre como pagador
+// (también los solo imagen, ligados por payer_guest_id).
 export const pendingUploadsOf = (alias, proofs = []) =>
-  proofs.filter((p) => p.status === 'pendiente' && p.uploadedByAlias === alias).length;
+  proofs.filter((p) => p.status === 'pendiente' && (p.uploadedByAlias === alias || p.payerAlias === alias)).length;
 
-// Punto de alerta en el ⋮: solo si hay al menos un comprobante subido pendiente de revisar. Nada por saldo.
+// Punto de alerta en el ⋮: solo si hay al menos un comprobante pendiente de revisar. Nada por saldo.
 export function reviewAlert(pendingCount) {
-  return pendingCount > 0 ? { label: 'Comprobante subido: revisar' } : null;
+  return pendingCount > 0 ? { label: 'Comprobante subido: revisar en Ver pagos' } : null;
 }
 
-// "Ver comprobante" aparece en el ⋮ solo si la persona tiene algún comprobante no rechazado.
-export const canViewProofs = (proofs = []) => proofs.some((p) => p.status !== 'rechazado');
+// Lo registrado de una persona: comprobantes que subió, que tienen su nombre como pagador, o asignados a ella.
+// Pendientes primero, luego confirmados y rechazados (los rechazados se conservan para auditoría).
+export function personProofs(alias, proofs = []) {
+  const rank = { pendiente: 0, confirmado: 1, rechazado: 2 };
+  return proofs
+    .filter((p) => p.uploadedByAlias === alias || p.payerAlias === alias || p.allocations.some((a) => a.guestAlias === alias))
+    .sort((a, b) => (rank[a.status] ?? 3) - (rank[b.status] ?? 3) || a.id - b.id);
+}
 
-// Acciones de un comprobante según quién mira. Administración: pendiente → confirmar o rechazar; el resto → eliminar.
+// "Ver pagos" aparece en el ⋮ solo si hay algo registrado: algún comprobante no rechazado o un pago sin comprobante.
+export const canViewPayments = (proofs = [], manualPaidCents = 0) =>
+  proofs.some((p) => p.status !== 'rechazado') || manualPaidCents > 0;
+
+// Acciones de un comprobante según quién mira. Administración: pendiente → confirmar o rechazar; siempre se puede eliminar.
 // Invitado: solo puede borrar mientras esté pendiente.
 export function proofActions(status, who = 'admin') {
   if (who === 'guest') return status === 'pendiente' ? ['delete'] : [];
-  return status === 'pendiente' ? ['confirm', 'reject'] : ['delete'];
+  return status === 'pendiente' ? ['confirm', 'reject', 'delete'] : ['delete'];
 }
 
-// Opciones del ⋮ de una persona, en orden: Copiar enlace, Asignación y pago (siempre), Ver comprobante (si tiene
-// comprobantes no rechazados) y Borrar.
-export function adminMenuItems(hasProofs) {
-  return ['copy', 'assign', ...(hasProofs ? ['view'] : []), 'delete'];
+// Opciones del ⋮ de una persona, en orden: Copiar enlace, Registrar pago (siempre), Ver pagos (si hay algo
+// registrado) y Borrar.
+export function adminMenuItems(hasPayments) {
+  return ['copy', 'assign', ...(hasPayments ? ['view'] : []), 'delete'];
 }
 
 // Fecha de hoy en Ecuador (America/Guayaquil) como YYYY-MM-DD, para el input type="date". No usa toISOString(): ese usa UTC
@@ -60,12 +71,34 @@ export function manualPaymentTotal(currentPaidCents, amountCents) {
   return Number.isInteger(amountCents) && amountCents >= 1 && total <= 1000000 ? total : null;
 }
 
-// Valida un pago de "Asignación y pago". Monto obligatorio. Con comprobante, las asignaciones no pueden superar el monto
-// ni la deuda de cada persona. Sin comprobante, no hay a quién asignar: solo se registra el monto.
-// rows: [{ alias, cents }]; owedByAlias: { alias: centavos que debe }.
+// Qué se registra en "Asignación y pago". Ambos son opcionales, pero al menos uno debe venir.
+//  - 'none'   : ni imagen ni monto → no se guarda.
+//  - 'image'  : solo imagen → comprobante pendiente, sin monto, ligado a la persona.
+//  - 'amount' : solo monto → se suma al pago manual de la persona (sin comprobante).
+//  - 'both'   : imagen y monto → comprobante con monto (y asignación por ese monto, si hay filas).
+export function paymentKind({ hasImage, amountCents }) {
+  const hasAmount = Number.isInteger(amountCents);
+  if (hasImage && hasAmount) return 'both';
+  if (hasImage) return 'image';
+  if (hasAmount) return 'amount';
+  return 'none';
+}
+
+// Mensaje del campo "monto" o de la validación general. null si el pago es válido.
+export const PAYMENT_NEEDS_SOMETHING = 'Sube un comprobante o indica el monto.';
+
+// Valida "Asignación y pago". Con imagen y monto, las asignaciones no pueden superar el monto ni la deuda de cada persona.
+// Sin monto no hay asignación. rows: [{ alias, cents }]; owedByAlias: { alias: centavos que debe }.
 export function validatePayment({ amountCents, hasImage, rows = [], owedByAlias = {} }) {
-  if (!Number.isInteger(amountCents) || amountCents < 1 || amountCents > 1000000) return { error: 'Escribe el monto del pago (entre $0,01 y $10.000,00).' };
-  if (!hasImage) return { ok: true, unassignedCents: null };
+  const kind = paymentKind({ hasImage, amountCents });
+  if (kind === 'none') return { error: PAYMENT_NEEDS_SOMETHING };
+  if (amountCents !== null && amountCents !== undefined && (!Number.isInteger(amountCents) || amountCents < 1 || amountCents > 1000000)) {
+    return { error: 'El monto debe estar entre $0,01 y $10.000,00.' };
+  }
+  if (kind !== 'both') {
+    if (rows.length) return { error: 'Para asignar a personas, indica también el monto del pago.' };
+    return { ok: true, kind, unassignedCents: null };
+  }
   const seen = new Set();
   let assigned = 0;
   for (const r of rows) {
@@ -76,7 +109,7 @@ export function validatePayment({ amountCents, hasImage, rows = [], owedByAlias 
     assigned += r.cents;
   }
   if (assigned > amountCents) return { error: 'Las asignaciones suman más que el monto del pago.' };
-  return { ok: true, unassignedCents: amountCents - assigned };
+  return { ok: true, kind, unassignedCents: amountCents - assigned };
 }
 
 // Resultado de una acción confirmada (borrar, rechazar): el diálogo solo se cierra si salió bien; si no, muestra el mensaje dentro.

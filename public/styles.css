@@ -472,17 +472,7 @@ dialog::backdrop { background: rgba(14, 34, 28, .55); }
 .notice { color: var(--pine); font-weight: 600; }
 .proof-badge.rejected { background: #f3dede; color: var(--accent); }
 
-/* Asignar a personas (dentro de "Ver comprobante"): lista de asignaciones y formulario. */
-.review-assign { display: grid; gap: .5rem; padding: .75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); }
-.review-assign h4 { margin: 0; font-family: var(--serif); font-weight: 500; font-size: 1.05rem; color: var(--pine); }
-.review-assign p { margin: 0; }
-.review-alloc-list { list-style: none; padding: 0; margin: 0; display: grid; gap: .4rem; }
-.review-alloc-list li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; flex-wrap: wrap; }
-.review-alloc-list small { color: var(--text-2); }
-.review-alloc-list .btn { min-height: 44px; }
-#review-assign-form { display: grid; gap: .25rem; }
-#review-assign-form input, #review-assign-form select { margin-bottom: .25rem; }
-#review-assign-form .btn { min-height: 44px; }
+@media (max-width: 480px) { .ra-controls { grid-template-columns: 1fr; } }
 /* Visor de comprobantes: diálogo centrado, fondo cream, borde suave y sombra leve. */
 .img-viewer {
   width: auto;
@@ -515,26 +505,6 @@ dialog::backdrop { background: rgba(14, 34, 28, .55); }
   .img-viewer[open] { animation: none; }
 }
 
-/* Diálogo de revisión de comprobantes (administración). Estilo común en el bloque "Diálogos" del final. */
-#review-body { padding: 20px 24px; }
-.review-grid { display: grid; gap: 1rem; }
-@media (min-width: 760px) {
-  .review-grid { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: start; }
-}
-.review-stage { display: grid; gap: .5rem; min-width: 0; }
-.review-nav { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
-.review-nav span { font-size: .9rem; color: var(--text-2); }
-.review-nav .btn { min-height: 44px; }
-.review-img { display: block; width: 100%; height: auto; max-height: 62vh; object-fit: contain; border-radius: 6px; background: var(--white); border: 1px solid var(--line); }
-.review-img:not([src]) { display: none; }
-.review-side { display: grid; gap: .75rem; min-width: 0; align-content: start; }
-.review-data { display: grid; grid-template-columns: auto 1fr; gap: .3rem .9rem; margin: 0; }
-.review-data dt { color: var(--text-2); }
-.review-data dd { margin: 0; overflow-wrap: anywhere; }
-.review-edit { display: grid; gap: .25rem; padding: .75rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); }
-.review-edit input { margin-bottom: .25rem; }
-.review-actions { margin: 0; gap: .5rem; }
-.review-actions .btn { min-height: 44px; }
 
 /* Confirmación de borrado: diálogo pequeño, centrado, con la acción de error. */
 .act-confirm {
@@ -557,7 +527,7 @@ dialog::backdrop { background: rgba(14, 34, 28, .55); }
 .btn.danger:hover { background: #742222; border-color: #742222; }
 .btn.danger:disabled { opacity: .6; cursor: progress; }
 @media (prefers-reduced-motion: reduce) {
-  .act-confirm[open], .review-dialog[open], .pay-assign-dialog[open] { animation: none; }
+  .act-confirm[open], .pay-view-dialog[open], .pay-assign-dialog[open] { animation: none; }
 }
 
 /* ---------- Diálogos: base común (.app-dialog) ----------
@@ -595,13 +565,12 @@ dialog::backdrop { background: rgba(14, 34, 28, .55); }
 .dlg-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding: 16px 20px; border-top: 1px solid var(--line); }
 .dlg-foot .btn, .app-dialog .actions .btn { min-height: 44px; min-width: 44px; }
 .img-viewer { width: auto; max-width: calc(100vw - 32px); max-height: calc(100dvh - 32px); }
-.review-dialog { width: min(960px, calc(100vw - 32px)); }
 .act-confirm { width: min(420px, calc(100vw - 32px)); padding: 0; }
 .act-confirm .dlg-body h2 { font-size: 1.3rem; margin: 0; }
 .act-confirm .dlg-body p { margin: 0; }
 .img-viewer-stage { padding: 20px 24px; }
 .img-viewer-nav { padding: 16px 20px; }
-#pay-assign-body { padding: 0; }
+#pay-assign-body, #pay-view-body { padding: 0; }
 /* Móvil: el diálogo deja 16 px a cada lado; el contenido conserva 20 px laterales. */
 @media (max-width: 640px) {
   .app-dialog { width: calc(100vw - 32px); max-width: calc(100vw - 32px); height: auto; margin: auto; border-radius: var(--radius); }
@@ -612,14 +581,7 @@ dialog::backdrop { background: rgba(14, 34, 28, .55); }
   .img-viewer-nav { padding: 16px 20px; }
 }
 
-/* Asignación y pago: formulario dentro del diálogo. */
 /* Diseño en una columna, compacto: la altura sigue al contenido (no se estira). */
-.pay-assign-dialog { width: min(560px, calc(100vw - 32px)); max-height: 90vh; }
-.pay-assign-form { display: block; }
-.pay-assign-col { gap: 0; }
-.pay-assign-summary { margin: 0 0 20px; }
-.pay-assign-history { list-style: none; padding: 0; margin: 0 0 20px; display: grid; gap: 6px; font-size: .95rem; }
-.pay-assign-fields { display: grid; gap: 16px; }
 .pa-field { display: grid; gap: 6px; min-width: 0; }
 /* Etiquetas de campo: misma tipografía y tamaño que el resto de la app (sans, 14 px, semibold). */
 .pa-field label, .pa-label { display: block; margin: 0; font-family: var(--sans); font-size: .875rem; font-weight: 600; color: var(--pine); }
@@ -633,17 +595,7 @@ dialog::backdrop { background: rgba(14, 34, 28, .55); }
 .pay-assign-dialog .proof-drop { min-height: 96px; padding: .6rem .75rem; gap: .2rem; }
 .pay-assign-dialog .proof-drop-icon svg { width: 22px; height: 22px; }
 .pay-assign-dialog .proof-drop .hint { font-size: .875rem; }
-.pay-assign-split h4 { margin: 0 0 4px; font-family: var(--sans); font-weight: 600; font-size: .875rem; color: var(--pine); }
-.pay-assign-split { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); }
-.pay-assign-split p { margin: 0; }
-.pa-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 8rem) auto; gap: 10px; align-items: end; }
-.pa-row > div { display: grid; gap: 4px; min-width: 0; }
-.pa-row select, .pa-row input { margin: 0; }
-.pa-row label { margin: 0; font-family: var(--sans); font-size: .875rem; font-weight: 600; color: var(--pine); }
-.pa-row .btn { min-height: 44px; }
 @media (max-width: 640px) {
-  .pa-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .pa-row .btn { grid-column: 1 / -1; justify-self: start; }
 }
 .proof-form--bare { margin-top: 4px; }
 #pay-assign-body .form-error { margin: 0; }
@@ -1048,3 +1000,32 @@ main.ficha-view { max-width: 860px; padding: 24px 20px 48px; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* Registrar pago y Ver pagos (administración): una columna, altura según contenido. Ancho común de diálogo. */
+.pay-assign-dialog, .pay-view-dialog { width: min(640px, calc(100vw - 32px)); max-height: 90vh; }
+.pay-col { display: grid; gap: 16px; }
+.pay-summary { margin: 0; }
+.pay-section { display: grid; gap: 12px; }
+.pay-section h3 { margin: 0; }
+.pay-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.pay-item { display: grid; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); }
+.pay-item-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: start; }
+.pay-item-info { display: grid; gap: 6px; min-width: 0; }
+.pay-item-info .hint { margin: 0; }
+.pay-item-title { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pay-item-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pay-item-actions .btn { min-height: 44px; }
+.pay-inline { display: grid; gap: 12px; padding: 12px; border: 1px dashed var(--line-strong); border-radius: var(--radius); background: var(--cream); }
+.pay-inline[hidden] { display: none; }
+.pay-inline-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+.pay-inline label { display: grid; gap: 4px; font-family: var(--sans); font-size: .875rem; font-weight: 600; color: var(--pine); }
+.pay-inline input, .pay-inline select { margin: 0; }
+.pay-inline .actions { margin: 0; }
+.pay-inline .btn { min-height: 44px; }
+.pay-cover { display: grid; gap: 8px; }
+.pay-cover-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.pay-cover-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pay-cover-row .btn { min-height: 44px; }
+.pay-cover-question { margin: 0; }
+.pay-cover-question .hint { margin-left: 4px; }
+@media (max-width: 480px) { .pay-item-head { grid-template-columns: 1fr; } }

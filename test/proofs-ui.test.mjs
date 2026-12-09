@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import {
   PROOF_ACCEPTED_TYPES,
   PROOF_MAX_BYTES,
+  PAYMENT_NEEDS_SOMETHING,
   PROOF_TARGET_BYTES,
   allocationError,
   chooseProofFile,
   chooseProofFromClipboard,
   isAcceptedImageType,
+  paymentKind,
   proofZoneState,
   viewerNav,
   defaultAllocationCents,
@@ -21,8 +23,9 @@ import {
   todayInGuayaquil,
   validatePayment,
   canConfirmProof,
-  canViewProofs,
+  canViewPayments,
   confirmOutcome,
+  personProofs,
   pendingUploadsOf,
   proofActions,
   proofFormErrors,
@@ -98,22 +101,35 @@ test('punto de alerta en el ⋮: solo si hay comprobantes subidos pendientes de 
     { uploadedByAlias: 'bruno', status: 'pendiente' },
     { uploadedByAlias: null, status: 'pendiente' },
     { uploadedByAlias: 'ana', status: 'rechazado' },
+    { uploadedByAlias: null, payerAlias: 'ana', status: 'pendiente' }, // subido solo con imagen desde el diálogo
   ];
-  assert.equal(pendingUploadsOf('ana', proofs), 1, 'solo los pendientes de Ana');
+  assert.equal(pendingUploadsOf('ana', proofs), 2, 'pendientes de Ana: los que subió y los ligados a ella como pagador');
   assert.equal(pendingUploadsOf('carla', proofs), 0);
-  assert.deepEqual(reviewAlert(1), { label: 'Comprobante subido: revisar' });
+  assert.deepEqual(reviewAlert(1), { label: 'Comprobante subido: revisar en Ver pagos' });
   assert.equal(reviewAlert(0), null, 'sin pendientes no hay alerta (aunque deba dinero)');
 });
 
-test('"Ver comprobante" aparece solo si hay algún comprobante no rechazado', () => {
-  assert.equal(canViewProofs([]), false, 'sin comprobantes: no se muestra');
-  assert.equal(canViewProofs([{ status: 'rechazado' }]), false, 'solo rechazados: no se muestra');
-  assert.equal(canViewProofs([{ status: 'rechazado' }, { status: 'confirmado' }]), true);
-  assert.equal(canViewProofs([{ status: 'pendiente' }]), true);
+test('"Ver pagos" aparece solo si hay algo registrado: comprobante no rechazado o pago sin comprobante', () => {
+  assert.equal(canViewPayments([], 0), false, 'nada registrado: no se muestra');
+  assert.equal(canViewPayments([{ status: 'rechazado' }], 0), false, 'solo rechazados: no se muestra');
+  assert.equal(canViewPayments([{ status: 'rechazado' }], 500), true, 'hay pago sin comprobante');
+  assert.equal(canViewPayments([{ status: 'pendiente' }], 0), true);
+  assert.equal(canViewPayments([], 0), false);
 });
 
-test('acciones según estado: admin confirma o rechaza un pendiente y elimina el resto; invitado solo borra pendientes', () => {
-  assert.deepEqual(proofActions('pendiente', 'admin'), ['confirm', 'reject']);
+test('lo registrado de una persona: los suyos, los que tienen su nombre como pagador y los asignados a ella; pendientes primero, rechazados al final', () => {
+  const proofs = [
+    { id: 1, uploadedByAlias: null, payerAlias: null, status: 'confirmado', allocations: [{ guestAlias: 'ana' }] },
+    { id: 2, uploadedByAlias: 'ana', payerAlias: null, status: 'rechazado', allocations: [] },
+    { id: 3, uploadedByAlias: null, payerAlias: 'ana', status: 'pendiente', allocations: [] },
+    { id: 4, uploadedByAlias: null, payerAlias: null, status: 'pendiente', allocations: [{ guestAlias: 'bruno' }] },
+  ];
+  assert.deepEqual(personProofs('ana', proofs).map((p) => p.id), [3, 1, 2]);
+  assert.deepEqual(personProofs('carla', proofs), []);
+});
+
+test('acciones según estado: admin confirma, rechaza o elimina un pendiente; elimina el resto; invitado solo borra pendientes', () => {
+  assert.deepEqual(proofActions('pendiente', 'admin'), ['confirm', 'reject', 'delete']);
   assert.deepEqual(proofActions('confirmado', 'admin'), ['delete']);
   assert.deepEqual(proofActions('rechazado', 'admin'), ['delete']);
   assert.deepEqual(proofActions('pendiente', 'guest'), ['delete']);
@@ -173,12 +189,12 @@ test('validación de asignación: monto entero positivo, no más que lo sin asig
   assert.equal(allocationError(1000, ctx), null);
 });
 
-test('opciones del ⋮: Asignación y pago siempre; Ver comprobante solo si tiene comprobantes; sin Subir ni Pago manual', () => {
+test('opciones del ⋮: Copiar enlace, Registrar pago y Borrar siempre; Ver pagos solo si hay algo registrado', () => {
   assert.deepEqual(adminMenuItems(false), ['copy', 'assign', 'delete']);
   assert.deepEqual(adminMenuItems(true), ['copy', 'assign', 'view', 'delete']);
-  assert.ok(!adminMenuItems(true).includes('upload'), 'se quitó "Subir comprobante" del menú');
-  assert.ok(!adminMenuItems(true).includes('manual'), 'se quitó "Pago manual" del menú');
-  assert.ok(!adminMenuItems(false).includes('view'), 'sin comprobantes no se muestra "Ver comprobante"');
+  assert.ok(!adminMenuItems(true).includes('manual'), 'sin "Pago manual" como opción aparte');
+  assert.ok(!adminMenuItems(true).includes('upload'), 'sin "Subir comprobante" como opción aparte');
+  assert.ok(!adminMenuItems(false).includes('view'), 'sin registros no se muestra "Ver pagos"');
 });
 
 test('pago sin comprobante: el monto se suma al pago manual (paid_cents) y respeta el tope', () => {
@@ -203,15 +219,29 @@ test('ID visible del comprobante: "Comprobante #id" con su id de base de datos',
   assert.equal(proofLabel(1), 'Comprobante #1');
 });
 
-test('validación del pago: monto obligatorio; con comprobante, asignaciones ≤ monto y ≤ deuda; sin comprobante, solo el monto', () => {
+test('"al menos uno": sin imagen ni monto no se guarda, con un mensaje claro', () => {
+  assert.equal(paymentKind({ hasImage: false, amountCents: null }), 'none');
+  assert.equal(validatePayment({ amountCents: null, hasImage: false }).error, 'Sube un comprobante o indica el monto.');
+  assert.equal(PAYMENT_NEEDS_SOMETHING, 'Sube un comprobante o indica el monto.');
+});
+
+test('tipos de pago: solo imagen, solo monto, imagen y monto', () => {
+  assert.equal(paymentKind({ hasImage: true, amountCents: null }), 'image', 'solo imagen: pendiente sin monto');
+  assert.equal(paymentKind({ hasImage: false, amountCents: 1350 }), 'amount', 'solo monto: pago sin comprobante');
+  assert.equal(paymentKind({ hasImage: true, amountCents: 1350 }), 'both', 'imagen y monto');
+  assert.deepEqual(validatePayment({ amountCents: null, hasImage: true }), { ok: true, kind: 'image', unassignedCents: null });
+  assert.deepEqual(validatePayment({ amountCents: 1350, hasImage: false }), { ok: true, kind: 'amount', unassignedCents: null });
+});
+
+test('validación del pago: con imagen y monto, asignaciones ≤ monto y ≤ deuda; sin monto no hay asignación', () => {
   const owed = { ana: 1350, bruno: 1250 };
-  assert.match(validatePayment({ amountCents: null, hasImage: true }).error, /monto/);
-  assert.deepEqual(validatePayment({ amountCents: 2000, hasImage: true, rows: [{ alias: 'ana', cents: 1350 }], owedByAlias: owed }), { ok: true, unassignedCents: 650 });
-  assert.deepEqual(validatePayment({ amountCents: 2000, hasImage: true, rows: [{ alias: 'ana', cents: 1000 }, { alias: 'bruno', cents: 1000 }], owedByAlias: owed }), { ok: true, unassignedCents: 0 });
+  assert.deepEqual(validatePayment({ amountCents: 2000, hasImage: true, rows: [{ alias: 'ana', cents: 1350 }], owedByAlias: owed }), { ok: true, kind: 'both', unassignedCents: 650 });
+  assert.deepEqual(validatePayment({ amountCents: 2000, hasImage: true, rows: [{ alias: 'ana', cents: 1000 }, { alias: 'bruno', cents: 1000 }], owedByAlias: owed }), { ok: true, kind: 'both', unassignedCents: 0 });
   assert.match(validatePayment({ amountCents: 1000, hasImage: true, rows: [{ alias: 'ana', cents: 1500 }], owedByAlias: owed }).error, /debe/, 'supera la deuda');
   assert.match(validatePayment({ amountCents: 1000, hasImage: true, rows: [{ alias: 'ana', cents: 600 }, { alias: 'bruno', cents: 600 }], owedByAlias: owed }).error, /suman más/, 'supera el monto');
   assert.match(validatePayment({ amountCents: 1000, hasImage: true, rows: [{ alias: 'ana', cents: 100 }, { alias: 'ana', cents: 100 }], owedByAlias: owed }).error, /una vez/, 'persona repetida');
-  assert.deepEqual(validatePayment({ amountCents: 1350, hasImage: false, rows: [{ alias: 'ana', cents: 1350 }], owedByAlias: owed }), { ok: true, unassignedCents: null }, 'sin comprobante no hay asignación');
+  assert.match(validatePayment({ amountCents: null, hasImage: true, rows: [{ alias: 'ana', cents: 100 }], owedByAlias: owed }).error, /indica también el monto/, 'asignar sin monto');
+  assert.match(validatePayment({ amountCents: 0, hasImage: true }).error, /entre/, 'monto inválido');
 });
 
 test('personas asignables a un comprobante: con saldo pendiente y sin asignación ya en él', () => {

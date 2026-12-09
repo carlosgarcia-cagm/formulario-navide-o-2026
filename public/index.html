@@ -30,19 +30,19 @@
 
   <button type="button" class="btn float-confirm" id="float-confirm" data-open-confirm disabled hidden>Confirmar asistencia</button>
 
-  <!-- Revisar un comprobante (administración): imagen, datos, saldo, asignación y acciones. Se abre desde "Ver comprobante" del ⋮. -->
-  <dialog id="review" class="review-dialog app-dialog" aria-labelledby="review-title">
+  <!-- Ver pagos (administración): lo registrado de una persona, con revisión y acciones. Se abre desde "Ver pagos" del ⋮. -->
+  <dialog id="pay-view" class="pay-view-dialog app-dialog" aria-labelledby="pay-view-title">
     <div class="dialog-head">
-      <h2 id="review-title" tabindex="-1">Comprobante</h2>
-      <button type="button" class="icon-btn" id="review-close" aria-label="Cerrar">&times;</button>
+      <h2 id="pay-view-title" tabindex="-1">Ver pagos</h2>
+      <button type="button" class="icon-btn" id="pay-view-close" aria-label="Cerrar">&times;</button>
     </div>
-    <div id="review-body"></div>
+    <div id="pay-view-body"></div>
   </dialog>
 
-  <!-- Asignación y pago (administración). Se abre desde "Asignación y pago" del ⋮ con la persona preseleccionada. -->
+  <!-- Registrar pago (administración): formulario para un pago nuevo. Se abre desde "Registrar pago" del ⋮. -->
   <dialog id="pay-assign" class="pay-assign-dialog app-dialog" aria-labelledby="pay-assign-title">
     <div class="dialog-head">
-      <h2 id="pay-assign-title" tabindex="-1">Asignación y pago</h2>
+      <h2 id="pay-assign-title" tabindex="-1">Registrar pago</h2>
       <button type="button" class="icon-btn" id="pay-assign-close" aria-label="Cerrar">&times;</button>
     </div>
     <div id="pay-assign-body"></div>
