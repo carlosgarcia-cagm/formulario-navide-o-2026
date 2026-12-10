@@ -1664,8 +1664,14 @@ async function renderAdmin() {
       <div class="admin-kitchen-head"><h3>Resumen de cocina</h3><button type="button" class="btn secondary" id="export-kitchen-pdf">Exportar PDF</button></div>
       ${kitchenHtml(kitchenSummary(guests, config))}
     </div>`;
+  // Resumen de cobros: total a pagar, total pagado (manual + comprobantes confirmados) y cuántos invitados están al día (#/total).
+  const totalDue = guests.reduce((s, g) => s + (g.dueCents ?? 0), 0);
+  const totalPaid = guests.reduce((s, g) => s + (g.paidCents ?? 0), 0);
+  const settled = guests.filter((g) => (g.dueCents ?? 0) > 0 && g.paidCents >= g.dueCents).length;
+  const paymentsSummaryHtml = `<div class="card admin-payments-summary"><p><b>Total a pagar:</b> ${esc(formatUsd(totalDue))} · <b>Pagado:</b> ${esc(formatUsd(totalPaid))} · <b>Pagos completos:</b> ${settled}/${guests.length}</p></div>`;
   view.innerHTML = `<div class="admin-head"><h2>Administración</h2><button class="btn secondary admin-logout" id="logout">Salir</button></div>
     <p>${confirmadosLabel(guests.length)}</p>
+    ${paymentsSummaryHtml}
     ${takeProofFlash()}
     ${winnersHtml}
     ${kitchenCardHtml}
