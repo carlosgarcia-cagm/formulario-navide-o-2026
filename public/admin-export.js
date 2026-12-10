@@ -22,6 +22,12 @@ export function printColWidths(columns) {
   return columns.map((c) => PRINT_MIN_MM[c.key] ?? 24);
 }
 
+// Campos de la tarjeta de un invitado que se muestran: las columnas no ocultas, en su orden.
+// La columna fija (nombre y apellido) no entra: va en el encabezado de la tarjeta y siempre se ve.
+export function cardFieldKeys(columns, hidden) {
+  return columns.filter((c) => !c.fixed && !hidden.has(c.key)).map((c) => c.key);
+}
+
 // Columnas que no deben partirse dentro de la palabra ni de la cifra (monto, contacto).
 const PRINT_NOWRAP = new Set(['contacto', 'precio', 'pagado', 'saldo']);
 export function printNoWrap(key) {

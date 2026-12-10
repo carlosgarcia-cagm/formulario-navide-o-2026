@@ -360,6 +360,7 @@ main:has(> .admin-list) { max-width: 1180px; }
 .admin-guest dl { display: grid; grid-template-columns: auto 1fr; gap: .25rem .6rem; margin: .6rem 0 0; font-size: .875rem; line-height: 1.35; }
 .admin-guest dt { color: var(--text-2); }
 .admin-guest dd { margin: 0; overflow-wrap: anywhere; }
+.admin-guest dl > div { display: contents; } /* cada par dt/dd sigue siendo celda de la rejilla; [hidden] lo quita */
 @media (max-width: 640px) {
   .admin-cards { grid-template-columns: 1fr; }
   .admin-cards .admin-guest { width: 100%; }
@@ -1029,3 +1030,35 @@ main.ficha-view { max-width: 860px; padding: 24px 20px 48px; }
 .pay-cover-question { margin: 0; }
 .pay-cover-question .hint { margin-left: 4px; }
 @media (max-width: 480px) { .pay-item-head { grid-template-columns: 1fr; } }
+
+/* Resumen de pagos (Administración). Acotado a .admin-pay: misma tarjeta, paleta y padding que el resumen de cocina. */
+.admin-pay { padding: .75rem 1rem; }
+.admin-pay-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; margin-bottom: .6rem; }
+.admin-pay h3 { font-size: 1rem; margin: 0; }
+.admin-pay-head .btn { width: auto; min-height: 44px; padding: 0 12px; font-size: .875rem; }
+.admin-pay-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; margin: 0 0 .7rem; }
+.admin-pay-fig { margin: 0; padding: .5rem .65rem; background: var(--paper); border-radius: var(--radius); min-width: 0; }
+.admin-pay-fig dt { font-size: .78rem; color: var(--text-2); }
+.admin-pay-fig dd { margin: 0; font-size: 1.1rem; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.admin-pay-progress { margin: 0 0 .7rem; }
+.admin-pay-bar { height: 12px; border-radius: 999px; background: var(--cream2); border: 1px solid var(--line-strong); overflow: hidden; }
+.admin-pay-bar span { display: block; height: 100%; background: var(--pine); }
+.admin-pay-progress-text { margin: .35rem 0 0; font-size: .9rem; color: var(--ink); }
+.admin-pay-filter { margin: 0 0 .6rem; }
+.admin-pay-filter button { min-height: 44px; }
+.admin-pay-group { border-top: 1px solid var(--line); }
+.admin-pay-group summary { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: .4rem 0; cursor: pointer; font-weight: 600; color: var(--pine); list-style: none; }
+.admin-pay-group summary::-webkit-details-marker { display: none; }
+.admin-pay-group summary::after { content: ""; width: .5rem; height: .5rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform .15s; margin-right: .3rem; }
+.admin-pay-group[open] summary::after { transform: rotate(-135deg); }
+.admin-pay-group summary:focus-visible { outline: 3px solid var(--pine); outline-offset: 2px; border-radius: 4px; }
+.admin-pay-group .hint { margin: 0 0 .5rem; }
+.admin-pay-list { list-style: none; margin: 0 0 .5rem; padding: 0; }
+.admin-pay-list li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .25rem .75rem; min-height: 44px; padding: .35rem 0; border-top: 1px solid var(--line); }
+.admin-pay-list li:first-child { border-top: 0; }
+.admin-pay-name { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.admin-pay-amount { color: var(--ink); white-space: nowrap; }
+.admin-pay-amount small { color: var(--text-2); }
+.admin-pay-flag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .8rem; font-weight: 600; background: #f5e9e9; color: var(--accent); }
+@media (max-width: 640px) { .admin-pay-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 400px) { .admin-pay-figures { grid-template-columns: 1fr; } }

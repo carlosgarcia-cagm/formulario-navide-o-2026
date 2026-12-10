@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildGuestsCsv, csvCell, printColWidths, printNoWrap } from '../public/admin-export.js';
+import { buildGuestsCsv, cardFieldKeys, csvCell, printColWidths, printNoWrap } from '../public/admin-export.js';
 
 test('csvCell: deja los valores simples tal cual y escapa comillas, comas y saltos de línea', () => {
   assert.equal(csvCell('Ana López'), 'Ana López');
@@ -43,4 +43,29 @@ test('printColWidths: un ancho por columna visible; con pocas columnas los míni
 test('printNoWrap: contacto y montos no se parten; nombre y comidas sí pueden partirse en espacios', () => {
   for (const k of ['contacto', 'precio', 'pagado', 'saldo']) assert.equal(printNoWrap(k), true, k);
   for (const k of ['nombre', 'proteina', 'postre', 'arroz', 'ensalada', 'invitado']) assert.equal(printNoWrap(k), false, k);
+});
+
+// --- Tarjetas: campos visibles según "Mostrar columnas" (misma preferencia que la tabla) ---
+const COLS = [
+  { key: 'nombre', label: 'Nombre y Apellido', fixed: true },
+  { key: 'contacto', label: 'Contacto' },
+  { key: 'proteina', label: 'Proteína' },
+  { key: 'precio', label: 'Precio' },
+  { key: 'saldo', label: 'Saldo' },
+];
+
+test('tarjeta: sin ocultas muestra todos los campos en el orden de las columnas, sin el nombre', () => {
+  assert.deepEqual(cardFieldKeys(COLS, new Set()), ['contacto', 'proteina', 'precio', 'saldo']);
+});
+
+test('tarjeta: las columnas ocultas no salen; las demás conservan su orden', () => {
+  assert.deepEqual(cardFieldKeys(COLS, new Set(['proteina', 'saldo'])), ['contacto', 'precio']);
+});
+
+test('tarjeta: si todas las opcionales están ocultas, no queda ningún campo (solo nombre y alias)', () => {
+  assert.deepEqual(cardFieldKeys(COLS, new Set(['contacto', 'proteina', 'precio', 'saldo'])), []);
+});
+
+test('tarjeta: el nombre (fijo) nunca se oculta aunque esté en la lista de ocultas', () => {
+  assert.deepEqual(cardFieldKeys(COLS, new Set(['nombre'])), ['contacto', 'proteina', 'precio', 'saldo']);
 });

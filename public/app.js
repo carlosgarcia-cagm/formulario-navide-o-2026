@@ -1,7 +1,8 @@
 import { isValidPhone, maskPhone, PHONE_ERROR, toLocalPhone, toWhatsappNumber } from './phone.js';
 import { aliasError, emailError, nameError, slugify } from './input-rules.js';
-import { buildGuestsCsv, printColWidths, printNoWrap } from './admin-export.js';
+import { buildGuestsCsv, cardFieldKeys, printColWidths, printNoWrap } from './admin-export.js';
 import { buildKitchenCsv, kitchenSections, kitchenSummary } from './kitchen.js';
+import { passesFilter, payState, paymentsSummary } from './payments-summary.js';
 import { winnerLine } from './winners.js';
 import { centsToInput, formatUsd, parseUsdToCents, saldoLabel } from './money.js';
 import { PROOF_MAX_UPLOADS, allocationError, chooseProofFile, chooseProofFromClipboard, defaultAllocationCents, firstImageFromItems, owedCents, adminMenuItems, assignableGuests, confirmOutcome, manualPaymentTotal, paymentKind, proofLabel, todayInGuayaquil, validatePayment, pendingUploadsOf, reviewAlert, canViewPayments, personProofs, proofActions, canConfirmProof, proofFormErrors, proofStatusLabel, proofZoneState, sizeLabel, viewerNav } from './proofs.js';
@@ -680,6 +681,79 @@ function kitchenHtml(s) {
     .map((sec) => `<h4>${esc(sec.title)}</h4><ul>${sec.lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>${sec.note ? `<p class="kitchen-note">${esc(sec.note)}</p>` : ''}`)
     .join('');
   return `<div class="kitchen-summary">${sections}</div>`;
+}
+
+// ---- Resumen de pagos (administración): tarjeta y PDF. Cálculo en payments-summary.js; aquí solo HTML. ----
+// Filtro de la lista de invitados (Todos / Pagaron / Faltan). Se recuerda mientras dure la sesión de la página.
+let adminPayFilter = 'all';
+const PAY_OPEN_KEY = 'adminPayOpen';
+const PAY_OPEN_DEFAULT = { owing: true, paid: false }; // "Faltan por pagar" abierta; "Pagaron" cerrada
+let payOpenMemo = null; // respaldo si el almacenamiento falla: se recuerda solo en esta página
+function readPayOpen() {
+  if (payOpenMemo) return payOpenMemo;
+  try {
+    const v = JSON.parse(localStorage.getItem(PAY_OPEN_KEY));
+    if (v && typeof v.owing === 'boolean' && typeof v.paid === 'boolean') return v;
+  } catch { /* sin almacenamiento o valor dañado: valor por defecto */ }
+  return { ...PAY_OPEN_DEFAULT };
+}
+function savePayOpen(v) {
+  payOpenMemo = v;
+  try { localStorage.setItem(PAY_OPEN_KEY, JSON.stringify(v)); } catch { /* sin almacenamiento: solo esta página */ }
+}
+
+function paymentsCardHtml(s) {
+  const figure = (label, cents) => `<div class="admin-pay-fig"><dt>${esc(label)}</dt><dd>${esc(formatUsd(cents))}</dd></div>`;
+  const filterBtn = (id, label) => `<button type="button" data-pay-filter="${id}" aria-pressed="${adminPayFilter === id}">${label}</button>`;
+  const owingItems = s.owing.map((o) => `<li>
+      <span class="admin-pay-name">${esc(o.fullName)}</span>
+      <span class="admin-pay-amount">Debe ${esc(formatUsd(o.balanceCents))}</span>
+      ${o.review ? '<span class="admin-pay-flag">comprobante por revisar</span>' : ''}
+    </li>`).join('');
+  const paidItems = s.paid.map((p) => `<li>
+      <span class="admin-pay-name"><span aria-hidden="true">✓</span> ${esc(p.fullName)}</span>
+      <span class="admin-pay-amount">${esc(formatUsd(p.paidCents))} de ${esc(formatUsd(p.dueCents))}${p.paidBy ? ` <small>(pagó ${esc(p.paidBy)})</small>` : ''}</span>
+    </li>`).join('');
+  const group = (key, title, count, items, empty) => `<details class="admin-pay-group" data-pay-group="${key}">
+      <summary><span>${esc(title)} (${count})</span></summary>
+      ${count ? `<ul class="admin-pay-list">${items}</ul>` : `<p class="hint">${esc(empty)}</p>`}
+    </details>`;
+  return `<section class="card admin-pay" aria-labelledby="pay-sum-title">
+      <div class="admin-pay-head"><h3 id="pay-sum-title">Resumen de pagos</h3><button type="button" class="btn secondary" id="export-pay-pdf">Exportar PDF</button></div>
+      <dl class="admin-pay-figures">
+        ${figure('Total a cobrar', s.totalDueCents)}
+        ${figure('Cobrado', s.paidCents)}
+        ${figure('Pendiente', s.pendingCents)}
+        ${figure('A favor', s.creditCents)}
+      </dl>
+      <div class="admin-pay-progress">
+        <div class="admin-pay-bar" role="progressbar" aria-label="Personas que pagaron" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${s.percent}" aria-valuetext="${esc(s.progressText)}"><span style="width:${s.percent}%"></span></div>
+        <p class="admin-pay-progress-text">${esc(s.progressText)}</p>
+      </div>
+      <div class="admin-view-toggle admin-pay-filter" role="group" aria-label="Filtrar la lista de invitados por pago">
+        ${filterBtn('all', 'Todos')}${filterBtn('paid', 'Pagaron')}${filterBtn('owing', 'Faltan')}
+      </div>
+      ${group('owing', 'Faltan por pagar', s.owingCount, owingItems, 'Nadie falta por pagar.')}
+      ${group('paid', 'Pagaron', s.paidCount, paidItems, 'Nadie ha pagado todavía.')}
+    </section>`;
+}
+
+// PDF del resumen: hoja A4 vertical con cifras, la barra como texto y las dos listas (nombre, monto, estado).
+// Sin tokens, correos ni teléfonos. Todo valor pasa por esc().
+function paymentsPdfHtml(s) {
+  const fig = (label, cents) => `<div class="fig"><div class="fig-label">${esc(label)}</div><div class="fig-value">${esc(formatUsd(cents))}</div></div>`;
+  const rows = (items) => items.map((cells) => `<tr>${cells.map((c) => `<td>${esc(c)}</td>`).join('')}</tr>`).join('');
+  const paidRows = rows(s.paid.map((p) => [p.fullName, `${formatUsd(p.paidCents)} de ${formatUsd(p.dueCents)}`, p.paidBy ? `Pagó (comprobante de ${p.paidBy})` : 'Pagó']));
+  const owingRows = rows(s.owing.map((o) => [o.fullName, `Debe ${formatUsd(o.balanceCents)}`, o.review ? 'Falta · comprobante por revisar' : 'Falta por pagar']));
+  const table = (headers, body, empty) => body
+    ? `<table><thead><tr>${headers.map((h) => `<th scope="col">${esc(h)}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table>`
+    : `<p class="empty">${esc(empty)}</p>`;
+  return `<div class="figs">${fig('Total a cobrar', s.totalDueCents)}${fig('Cobrado', s.paidCents)}${fig('Pendiente', s.pendingCents)}${fig('A favor', s.creditCents)}</div>
+<p class="bar-text">${esc(s.progressText)}</p>
+<h2>Faltan por pagar (${s.owingCount})</h2>
+${table(['Nombre', 'Monto', 'Estado'], owingRows, 'Nadie falta por pagar.')}
+<h2>Pagaron (${s.paidCount})</h2>
+${table(['Nombre', 'Monto', 'Estado'], paidRows, 'Nadie ha pagado todavía.')}`;
 }
 
 // ---- Comprobantes de transferencia (administración, diálogo Pago y Mi ficha) ----
@@ -1645,11 +1719,11 @@ async function renderAdmin() {
     </div>`;
   const fieldKeys = ADMIN_COLS.slice(1).map((c) => c.key); // mismo orden que fields()
   const tableHtml = `<div class="table-wrap admin-table-wrap"><table><thead><tr>${ADMIN_COLS.map((c) => `<th data-col="${c.key}"${hiddenAttr(c.key)}>${c.label}</th>`).join('')}<th class="admin-actions"><span class="admin-sr-only">Acciones</span>${optionsMenu('admin-gear-head')}</th></tr></thead><tbody>
-    ${guests.map((g, i) => `<tr><td data-col="nombre">${esc(g.fullName)}<br><small>${esc(g.alias)}</small></td>${fields(g).map(([, v], j) => `<td data-col="${fieldKeys[j]}"${hiddenAttr(fieldKeys[j])}>${v}</td>`).join('')}<td class="admin-actions">${actions(i, g)}</td></tr>`).join('')}
+    ${guests.map((g, i) => `<tr data-pay-state="${payState(g)}"><td data-col="nombre">${esc(g.fullName)}<br><small>${esc(g.alias)}</small></td>${fields(g).map(([, v], j) => `<td data-col="${fieldKeys[j]}"${hiddenAttr(fieldKeys[j])}>${v}</td>`).join('')}<td class="admin-actions">${actions(i, g)}</td></tr>`).join('')}
     </tbody></table></div>`;
-  const cardsHtml = `<div class="admin-cards">${guests.map((g, i) => `<article class="card admin-guest">
+  const cardsHtml = `<div class="admin-cards">${guests.map((g, i) => `<article class="card admin-guest" data-pay-state="${payState(g)}">
     <div class="admin-guest-head"><div><h3>${esc(g.fullName)}</h3><small>${esc(g.alias)}</small></div>${actions(i, g)}</div>
-    <dl>${fields(g).map(([label, v]) => `<dt>${label}</dt><dd>${v}</dd>`).join('')}</dl>
+    <dl>${fields(g).map(([label, v], j) => `<div data-col="${fieldKeys[j]}"><dt>${label}</dt><dd>${v}</dd></div>`).join('')}</dl>
   </article>`).join('')}</div>`;
   // Ganador de cada votación con la regla de Resultados (todos los empatados; "(empate)"; sin votos). Se calcula sobre los invitados de esta lista.
   // winnerLine ya aplica la regla; aquí solo se escapa y se marca el empate. Lo usan el resumen de la vista y el PDF.
@@ -1669,6 +1743,7 @@ async function renderAdmin() {
     ${takeProofFlash()}
     ${winnersHtml}
     ${kitchenCardHtml}
+    ${paymentsCardHtml(paymentsSummary(guests, proofs ?? []))}
     <div class="actions admin-actions-bar">
       <div class="admin-menu admin-download">
         <button type="button" class="btn secondary admin-menu-trigger" aria-expanded="false">
@@ -1802,6 +1877,58 @@ ${kitchenHtml(kitchenSummary(guests, config))}
     w.onload = () => { w.focus(); w.print(); };
   };
   $('#export-kitchen-pdf').onclick = () => exportKitchenPdf();
+
+  // Resumen de pagos: secciones colapsables (estado recordado) y filtro de la lista de invitados.
+  const payOpen = readPayOpen();
+  view.querySelectorAll('details[data-pay-group]').forEach((d) => {
+    d.open = Boolean(payOpen[d.dataset.payGroup]);
+    d.addEventListener('toggle', () => savePayOpen({ ...readPayOpen(), [d.dataset.payGroup]: d.open }));
+  });
+  // Filtro: solo cambia qué filas y tarjetas se ven (applyPayFilter). Columnas, Tabla/Tarjetas y ⋮ no cambian.
+  const applyPayFilter = () => {
+    view.querySelectorAll('[data-pay-state]').forEach((el) => { el.hidden = !passesFilter(adminPayFilter, el.dataset.payState); });
+    view.querySelectorAll('[data-pay-filter]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.payFilter === adminPayFilter)));
+  };
+  view.querySelectorAll('[data-pay-filter]').forEach((b) => (b.onclick = () => {
+    adminPayFilter = b.dataset.payFilter;
+    applyPayFilter();
+  }));
+  // PDF del resumen de pagos: mismo gesto de usuario que los demás PDF (window.open antes de cualquier await).
+  $('#export-pay-pdf').onclick = () => {
+    const msg = $('#admin-msg');
+    msg.textContent = '';
+    const w = window.open('', '_blank');
+    if (!w) { msg.textContent = 'El navegador bloqueó la ventana para generar el PDF. Permite las ventanas emergentes de este sitio e inténtalo de nuevo.'; return; }
+    w.opener = null;
+    const title = 'Resumen de pagos — Cena Navideña entre Amigos';
+    w.document.open();
+    w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(title)}</title>
+<style>
+  @page { size: A4 portrait; margin: 14mm; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #1d2e27; font-size: 10.5pt; }
+  h1 { font-size: 16pt; margin: 0 0 4pt; }
+  h2 { font-size: 12pt; margin: 14pt 0 4pt; padding-bottom: 3pt; border-bottom: 1pt solid #1d2e27; }
+  .meta { margin: 0 0 12pt; color: #4a5a53; }
+  .figs { display: flex; gap: 8pt; }
+  .fig { flex: 1; padding: 6pt 8pt; border: .5pt solid #bfc8c2; border-radius: 4pt; }
+  .fig-label { font-size: 8.5pt; text-transform: uppercase; letter-spacing: .5pt; color: #4a5a53; }
+  .fig-value { font-size: 13pt; font-weight: 600; }
+  .bar-text { margin: 8pt 0 0; font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; page-break-inside: avoid; }
+  th, td { text-align: left; padding: 4pt 6pt; border-bottom: .5pt solid #bfc8c2; overflow-wrap: break-word; }
+  th { font-size: 8.5pt; text-transform: uppercase; letter-spacing: .5pt; background: #eef1ec; border-bottom: 1pt solid #1d2e27; }
+  .empty { color: #4a5a53; font-style: italic; }
+  @media screen { body { margin: 24px; } }
+</style></head><body>
+<h1>${esc(title)}</h1>
+<p class="meta">Generado el ${esc(fmtDate(new Date().toISOString()))}</p>
+${paymentsPdfHtml(paymentsSummary(guests, proofs ?? []))}
+</body></html>`);
+    w.document.close();
+    w.onload = () => { w.focus(); w.print(); };
+  };
   // Enlace personal del invitado (token solo disponible para la administración). Si el portapapeles no está, se muestra seleccionable.
   const copyLink = async (b) => {
     const g = guests[+b.dataset.copy];
@@ -1832,9 +1959,16 @@ ${kitchenHtml(kitchenSummary(guests, config))}
     });
   };
   // Pinta la lista en la vista pedida y vuelve a enlazar botones de opciones, copiar y borrar (la lista se reemplaza completa).
+  // "Mostrar columnas" es la única fuente para tabla y tarjetas: todo elemento [data-col] se muestra o se oculta
+  // según hiddenCols. El nombre (fijo) siempre se ve. Se aplica en cada pintado y al cambiar una casilla.
+  const applyColumns = () => {
+    const shown = new Set(['nombre', ...cardFieldKeys(ADMIN_COLS, hiddenCols)]);
+    view.querySelectorAll('[data-col]').forEach((el) => { el.hidden = !shown.has(el.dataset.col); });
+  };
   const drawList = (mode) => {
     const list = $('#admin-list');
     list.innerHTML = mode === 'cards' ? cardsHtml : tableHtml;
+    applyColumns();
     // El engranaje está en el encabezado de la tabla; en tarjetas (sin encabezado) se muestra en la barra.
     $('#admin-options-slot').innerHTML = mode === 'cards' ? optionsMenu('btn secondary admin-gear') : '';
     list.querySelectorAll('.admin-kebab').forEach(wireAdminTrigger);
@@ -1854,7 +1988,7 @@ ${kitchenHtml(kitchenSummary(guests, config))}
     view.querySelectorAll('[data-colcheck]').forEach((cb) => (cb.onchange = () => {
       const key = cb.dataset.colcheck;
       if (cb.checked) hiddenCols.delete(key); else hiddenCols.add(key);
-      view.querySelectorAll(`[data-col="${key}"]`).forEach((el) => (el.hidden = !cb.checked));
+      applyColumns(); // tabla y tarjetas a la vez, sin recargar
       saveHiddenCols(hiddenCols);
     }));
     view.querySelector('#admin-reload').onclick = () => {
@@ -1862,6 +1996,7 @@ ${kitchenHtml(kitchenSummary(guests, config))}
       renderAdmin();
     };
     view.querySelectorAll('[data-view]').forEach((t) => t.setAttribute('aria-pressed', String(t.dataset.view === mode)));
+    applyPayFilter(); // la lista nueva (tabla o tarjetas) nace con el filtro de pagos ya aplicado
   };
   view.querySelectorAll('[data-view]').forEach((t) => (t.onclick = () => {
     try { localStorage.setItem('adminView', t.dataset.view); } catch { /* sin almacenamiento: solo esta sesión */ }
